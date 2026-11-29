@@ -9,6 +9,7 @@
 #include <linux/clk.h>
 #include <linux/hw_bitfield.h>
 #include <linux/iopoll.h>
+#include <linux/jiffies.h>
 #include <linux/math64.h>
 #include <linux/mfd/syscon.h>
 #include <linux/module.h>
@@ -18,6 +19,7 @@
 #include <linux/platform_device.h>
 #include <linux/pm_runtime.h>
 #include <linux/regmap.h>
+#include <linux/workqueue.h>
 
 #include <video/mipi_display.h>
 
@@ -294,6 +296,18 @@ struct dw_mipi_dsi_rockchip {
 	struct dw_mipi_dsi_plat_data pdata;
 
 	bool dsi_bound;
+	/*
+	 * True once a panel/bridge client has attached.  The component bind path
+	 * must leave the DSI encoder out when this is false: the boot-time
+	 * no-client guard can also trigger a component bind without any panel.
+	 */
+	bool panel_attached;
+	/*
+	 * Fallback used when no DSI client ever attaches at boot (e.g. the DSI
+	 * connector is unpopulated).  Without it the DRM master would wait for
+	 * this host's component forever and /dev/dri/card0 would never appear.
+	 */
+	struct delayed_work no_client_work;
 };
 
 static struct dw_mipi_dsi_rockchip *to_dsi(struct drm_encoder *encoder)
@@ -910,6 +924,17 @@ static int dw_mipi_dsi_rockchip_bind(struct device *dev,
 	bool master1, master2;
 	int ret;
 
+	/*
+	 * The boot-time no-client guard binds this component without a panel
+	 * so the DRM master can come up.  There is no encoder to build in that
+	 * case; HDMI (or the headless null display) takes over.
+	 */
+	if (!dsi->panel_attached) {
+		DRM_DEV_INFO(dsi->dev,
+			     "no DSI panel attached, skipping DSI encoder\n");
+		return 0;
+	}
+
 	second = dw_mipi_dsi_rockchip_find_second(dsi);
 	if (IS_ERR(second))
 		return PTR_ERR(second);
@@ -1012,6 +1037,10 @@ static void dw_mipi_dsi_rockchip_unbind(struct device *dev,
 	if (dsi->is_slave)
 		return;
 
+	/* Nothing was enabled when the component bound without a panel. */
+	if (!dsi->dsi_bound)
+		return;
+
 	dsi->dsi_bound = false;
 
 	dw_mipi_dsi_unbind(dsi->dmd);
@@ -1034,6 +1063,10 @@ static int dw_mipi_dsi_rockchip_host_attach(void *priv_data,
 	struct dw_mipi_dsi_rockchip *dsi = priv_data;
 	struct device *second;
 	int ret;
+
+	/* A real client arrived: the boot-time fallback must not fire. */
+	cancel_delayed_work_sync(&dsi->no_client_work);
+	dsi->panel_attached = true;
 
 	mutex_lock(&dsi->usage_mutex);
 
@@ -1059,6 +1092,13 @@ static int dw_mipi_dsi_rockchip_host_attach(void *priv_data,
 		goto out;
 	}
 	if (second) {
+		struct dw_mipi_dsi_rockchip *dsi2 = dev_get_drvdata(second);
+
+		if (dsi2) {
+			cancel_delayed_work_sync(&dsi2->no_client_work);
+			dsi2->panel_attached = true;
+		}
+
 		ret = component_add(second, &dw_mipi_dsi_rockchip_ops);
 		if (ret) {
 			DRM_DEV_ERROR(second,
@@ -1083,9 +1123,19 @@ static int dw_mipi_dsi_rockchip_host_detach(void *priv_data,
 	struct dw_mipi_dsi_rockchip *dsi = priv_data;
 	struct device *second;
 
+	cancel_delayed_work_sync(&dsi->no_client_work);
+	dsi->panel_attached = false;
+
 	second = dw_mipi_dsi_rockchip_find_second(dsi);
-	if (second && !IS_ERR(second))
+	if (second && !IS_ERR(second)) {
+		struct dw_mipi_dsi_rockchip *dsi2 = dev_get_drvdata(second);
+
+		if (dsi2) {
+			cancel_delayed_work_sync(&dsi2->no_client_work);
+			dsi2->panel_attached = false;
+		}
 		component_del(second, &dw_mipi_dsi_rockchip_ops);
+	}
 
 	component_del(dsi->dev, &dw_mipi_dsi_rockchip_ops);
 
@@ -1100,6 +1150,53 @@ static const struct dw_mipi_dsi_host_ops dw_mipi_dsi_rockchip_host_ops = {
 	.attach = dw_mipi_dsi_rockchip_host_attach,
 	.detach = dw_mipi_dsi_rockchip_host_detach,
 };
+
+/*
+ * How long to wait for a MIPI DSI client to attach before binding the host as
+ * an empty DRM component.  Panels probe from the deferred-probe run at
+ * late_initcall, which happens right after the device_initcall phase, so this
+ * only has to cover that window plus the panel's I2C transactions.
+ */
+#define DW_DSI_NO_CLIENT_TIMEOUT_MS	2000
+
+/*
+ * A DSI host normally registers itself as a DRM component from host_attach(),
+ * i.e. only once a panel or bridge has attached.  When the DSI connector is
+ * unpopulated nothing ever attaches, the component is never added, and the
+ * Rockchip DRM master waits for it forever: /dev/dri/card0 is never created and
+ * the board cannot boot at all (no composer, no gralloc, the framework's
+ * SurfaceFlinger cannot start).  This fallback registers the component after a
+ * bounded delay; the bind path notices panel_attached == false and leaves the
+ * DSI encoder out, letting HDMI or the headless null display take over.
+ */
+static void dw_mipi_dsi_rockchip_no_client_work(struct work_struct *work)
+{
+	struct dw_mipi_dsi_rockchip *dsi =
+		container_of(work, struct dw_mipi_dsi_rockchip,
+			     no_client_work.work);
+	int ret;
+
+	mutex_lock(&dsi->usage_mutex);
+	if (dsi->usage_mode != DW_DSI_USAGE_IDLE) {
+		mutex_unlock(&dsi->usage_mutex);
+		return;
+	}
+	dsi->usage_mode = DW_DSI_USAGE_DSI;
+	mutex_unlock(&dsi->usage_mutex);
+
+	DRM_DEV_INFO(dsi->dev,
+		     "no DSI client attached after %d ms, binding without a panel\n",
+		     DW_DSI_NO_CLIENT_TIMEOUT_MS);
+
+	ret = component_add(dsi->dev, &dw_mipi_dsi_rockchip_ops);
+	if (ret) {
+		DRM_DEV_ERROR(dsi->dev, "Failed to register component: %d\n",
+			      ret);
+		mutex_lock(&dsi->usage_mutex);
+		dsi->usage_mode = DW_DSI_USAGE_IDLE;
+		mutex_unlock(&dsi->usage_mutex);
+	}
+}
 
 static int dw_mipi_dsi_rockchip_dphy_bind(struct device *dev,
 					  struct device *master,
@@ -1469,6 +1566,11 @@ static int dw_mipi_dsi_rockchip_probe(struct platform_device *pdev)
 		return ret;
 	}
 
+	INIT_DELAYED_WORK(&dsi->no_client_work,
+			  dw_mipi_dsi_rockchip_no_client_work);
+	schedule_delayed_work(&dsi->no_client_work,
+			      msecs_to_jiffies(DW_DSI_NO_CLIENT_TIMEOUT_MS));
+
 	return 0;
 }
 
@@ -1476,6 +1578,7 @@ static void dw_mipi_dsi_rockchip_remove(struct platform_device *pdev)
 {
 	struct dw_mipi_dsi_rockchip *dsi = platform_get_drvdata(pdev);
 
+	cancel_delayed_work_sync(&dsi->no_client_work);
 	dw_mipi_dsi_remove(dsi->dmd);
 }
 

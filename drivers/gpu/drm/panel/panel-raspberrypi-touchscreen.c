@@ -194,6 +194,11 @@ struct rpi_touchscreen {
 	struct mipi_dsi_device *dsi;
 	struct i2c_client *i2c;
 	struct backlight_device *backlight;
+	/* Set when the bridge firmware cannot dim: see rpi_touchscreen_backlight_update(). */
+	bool fixed_backlight;
+	u32 fixed_backlight_level;
+	/* Last value written to REG_PWM, so identical requests are not re-sent. */
+	int last_pwm;
 };
 
 static const struct drm_display_mode rpi_touchscreen_modes[] = {
@@ -282,21 +287,46 @@ static int rpi_touchscreen_write(struct rpi_touchscreen *ts, u16 reg, u32 val)
  * I2C (REG_PWM).  Register it as a standard backlight device so the framework
  * and recovery have a brightness/max_brightness interface; recovery would
  * otherwise disable its screensaver and log "Failed to read max brightness".
- * Panels that ignore the PWM value (some clones) simply do not dim, the driver
- * stays honest and still writes through whatever userspace requested.
+ *
+ * Some bridge boards (notably clone panels) do not implement PWM dimming at
+ * all: a REG_PWM write does not change the light level, it only makes the
+ * backlight flicker, so the framework ramping brightness while the user drags
+ * the slider turns into continuous flicker.  The device tree can describe such
+ * a panel with "raspberrypi,fixed-backlight-level = <N>": every non-zero
+ * request is then collapsed to the single N value and redundant I2C writes are
+ * dropped, which keeps the standard backlight interface (screen blank/unblank
+ * still works) without ever dimming.
  */
 static int rpi_touchscreen_backlight_update(struct backlight_device *bl)
 {
 	struct rpi_touchscreen *ts = bl_get_data(bl);
 	int val = backlight_get_brightness(bl);
+	int ret;
 
-	return rpi_touchscreen_i2c_write(ts, REG_PWM, (u8)val);
+	if (ts->fixed_backlight)
+		val = val > 0 ? (int)ts->fixed_backlight_level : 0;
+
+	if (val == ts->last_pwm)
+		return 0;
+
+	ret = rpi_touchscreen_i2c_write(ts, REG_PWM, (u8)val);
+	if (ret)
+		return ret;
+
+	ts->last_pwm = val;
+	return 0;
 }
 
 static int rpi_touchscreen_backlight_get(struct backlight_device *bl)
 {
 	struct rpi_touchscreen *ts = bl_get_data(bl);
-	int val = rpi_touchscreen_i2c_read(ts, REG_PWM);
+	int val;
+
+	if (ts->fixed_backlight)
+		return ts->last_pwm >= 0 ? ts->last_pwm
+					: (int)ts->fixed_backlight_level;
+
+	val = rpi_touchscreen_i2c_read(ts, REG_PWM);
 
 	return val < 0 ? 0 : val;
 }
@@ -436,6 +466,7 @@ static int rpi_touchscreen_probe(struct i2c_client *i2c)
 		.max_brightness = 255,
 		.brightness = 255,
 	};
+	u32 fixed_level;
 	int ver;
 	struct mipi_dsi_device_info info = {
 		.type = RPI_DSI_DRIVER_NAME,
@@ -453,6 +484,29 @@ static int rpi_touchscreen_probe(struct i2c_client *i2c)
 	i2c_set_clientdata(i2c, ts);
 
 	ts->i2c = i2c;
+	ts->last_pwm = -1;
+
+	/*
+	 * Optional board description: the bridge firmware does not dim, so keep
+	 * the backlight at one fixed level instead of writing every framework
+	 * brightness value.  Without the property the PWM value is passed
+	 * through unchanged, as on the original Raspberry Pi panel.
+	 */
+	if (!of_property_read_u32(dev->of_node,
+				  "raspberrypi,fixed-backlight-level",
+				  &fixed_level)) {
+		if (fixed_level > (u32)props.max_brightness)
+			fixed_level = props.max_brightness;
+		/*
+		 * A level of 0 would leave the panel dark forever, so treat it
+		 * as "not configured" and keep the pass-through behaviour.
+		 */
+		if (fixed_level) {
+			ts->fixed_backlight = true;
+			ts->fixed_backlight_level = fixed_level;
+			props.brightness = (int)fixed_level;
+		}
+	}
 
 	ver = rpi_touchscreen_i2c_read(ts, REG_ID);
 	if (ver < 0) {
