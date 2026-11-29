@@ -155,6 +155,21 @@ CONFIG_SND_SOC_ROCKCHIP_I2S_TDM=m
 CONFIG_SND_SOC_ROCKCHIP_PDM=m
 CONFIG_SND_SOC_ROCKCHIP_SPDIF=m
 
+# 板载模拟音频：RK809 的音频部分在 MFD 中复用 rk817s cells
+# （drivers/mfd/rk8xx-core.c: RK809_ID 与 RK817_ID 共用 cells），
+# 因此编解码器驱动是 snd-soc-rk817。设备树的 sound 节点使用
+# simple-audio-card 绑定 i2s1_8ch 与 rk809，machine driver 对应
+# snd-soc-simple-card。两者都是 tristate，mixed build 下必须 "=m"。
+CONFIG_SND_SOC_RK817=m
+CONFIG_SND_SIMPLE_CARD=m
+
+# HDMI 音频不在本 fragment 中声明。该接口依赖 dw-hdmi 导出的
+# dw_hdmi_audio_enable/disable 等符号，而这些符号不在 GKI 的 KMI 接口快照
+# gki/aarch64/abi.stg 中，无法加入板级模块的符号白名单，模块形态必然加载
+# 失败。因此它在 GKI 的 gki_defconfig 中随显示子系统内建
+# （CONFIG_DRM_DW_HDMI_I2S_AUDIO=y），并 select SND_SOC_HDMI_CODEC。
+# 注意：gki_defconfig 受 savedefconfig 严格比对，只能放配置项本身，不能写注释。
+
 # Video
 CONFIG_VIDEO_ROCKCHIP_RGA=m
 # RKVENC (VEPU540) H.264 encoder.  The module is named rockchip-rkvenc.ko
