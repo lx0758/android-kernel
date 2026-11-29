@@ -63,6 +63,14 @@
 		compatible = "raspberrypi,7inch-touchscreen-panel";
 		reg = <0x45>;
 
+		/*
+		 * This clone's ATtiny firmware does not implement PWM dimming:
+		 * changing REG_PWM makes the backlight flicker instead of
+		 * changing the light level.  Keep the backlight at a single
+		 * level so framework brightness ramps never touch the PWM.
+		 */
+		raspberrypi,fixed-backlight-level = <255>;
+
 		port {
 			panel_in_dsi1: endpoint {
 				remote-endpoint = <&dsi1_out_panel>;
