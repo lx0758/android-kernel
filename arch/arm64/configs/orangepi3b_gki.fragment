@@ -131,6 +131,21 @@ CONFIG_MOTORCOMM_PHY=m
 # CONFIG_DWMAC_IPQ806X is not set
 # CONFIG_DWMAC_QCOM_ETHQOS is not set
 
+# Wireless（模拟 WiFi，无真实空口）
+# 板载 WiFi 模组的驱动尚未适配（当前没有可用的无线接口），本阶段用
+# mac80211_hwsim 提供虚拟射频；vendor HAL 由板级 BOARD_WLAN_DEVICE := emulator
+# 选中 goldfish 的 libwifi-hal-emu，通过 nl80211 操作这些虚拟接口
+# （见 vendor/6xyun/product/orangepi_3b/BoardConfig.mk）。
+# 三者都是 tristate，mixed build 下必须 "=m"（规则见文件头部），依赖链为
+# CFG80211 <- MAC80211 <- MAC80211_HWSIM（net/mac80211/Kconfig、
+# drivers/net/wireless/virtual/Kconfig），缺一不可。
+# mac80211_hwsim 默认 radios=2（drivers/net/wireless/virtual/mac80211_hwsim_main.c），
+# 加载即注册 wlan0（STA）与 wlan1（可作模拟 AP），默认启动流程因此不需要
+# mac80211_create_radios。
+CONFIG_CFG80211=m
+CONFIG_MAC80211=m
+CONFIG_MAC80211_HWSIM=m
+
 # Sound
 # NOTE: there is no aggregate CONFIG_SND_SOC_ROCKCHIP symbol in this kernel
 # tree anymore (it was split into the per-IP drivers below), so referencing
