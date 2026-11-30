@@ -381,78 +381,15 @@ next:
  * pkt_len:length of one type of packet in data
  * pkt_line_num:line num in pkt log file
  */
+/*
+ * 原来的抓包日志写到 storage/sdcard0/Download/sprdwl_pkt_log.txt，
+ * 需要 filp_open/kernel_write。GKI 的 abi/symbols.deny 禁止厂商模块直接
+ * 写文件，且抓包日志只在调试时使用；这里保留入口但不落盘。
+ */
 int sprdwl_pkt_log_save(struct sprdwl_intf *intf, void *data)
 {
-	int i, j, temp, data_len, pkt_line_num,
-		temp_pkt_line_num, pkt_len, m = 0;
-#ifdef setfs
-	mm_segment_t fs;
-#endif
-	/*for pkt log space key and enter key*/
-	char temp_space, temp_enter;
-	/*for pkt log txt line number and write pkt log into file*/
-	char temphdr[6], tempdata[3];
-
-	intf->pfile = wcn_filp_open(
-					"storage/sdcard0/Download/sprdwl_pkt_log.txt",
-					O_CREAT | O_RDWR, 0);
-	if (IS_ERR(intf->pfile)) {
-		wl_err("file create/open fail %s, %d\n", __func__, __LINE__);
-		return 1;
-	}
-#ifdef setfs
-	fs = get_fs();
-	set_fs(KERNEL_DS);
-#endif
-	pkt_len = ((struct sprdwl_pktlog_hdr *)(data))->plen;
-	data += sizeof(struct sprdwl_pktlog_hdr);
-	while (m < pkt_len) {
-		data_len = *((unsigned char *)(data + 2)) + 4;
-		m += data_len;
-		temp_space = ' ';
-		temp_enter = '\n';
-		temp_pkt_line_num = 0;
-		pkt_line_num = 0;
-		for (j = 0; j < 6; j++) {
-		     temphdr[j] = '0';
-		}
-		kernel_write(intf->pfile, temphdr, 6, &intf->lp);
-		kernel_write(intf->pfile, &temp_space, 1, &intf->lp);
-		memset(tempdata, 0x00, 2);
-		for (i = 0; i < data_len; i++) {
-				sprintf(tempdata, "%02x",
-						*(unsigned char *)data);
-				kernel_write(intf->pfile, tempdata,
-						  2, &intf->lp);
-				memset(tempdata, 0x00, 2);
-				if ((i != 0) && ((i + 1)%16 == 0)) {
-					if (i < (data_len - 1)) {
-						kernel_write(intf->pfile, &temp_enter,
-								  sizeof(temp_enter), &intf->lp);
-						pkt_line_num += 16;
-						temp_pkt_line_num = pkt_line_num;
-						for (j = 0; j < 6; j++) {
-							temp = (temp_pkt_line_num >> (j*4)) & 0xf;
-							temphdr[5 - j] = (temp < 10) ? (temp + '0') : (temp - 10 + 'a');
-						}
-						kernel_write(intf->pfile, temphdr,
-								  6, &intf->lp);
-						kernel_write(intf->pfile, &temp_space,
-								  1, &intf->lp);
-					}
-				} else {
-					kernel_write(intf->pfile, &temp_space,
-							  sizeof(temp_space), &intf->lp);
-				}
-				data++;
-		}
-		kernel_write(intf->pfile, &temp_enter, sizeof(temp_enter), &intf->lp);
-		memset(temphdr, 0x00, 6);
-	}
-	filp_close(intf->pfile, NULL);
-#ifdef setfs
-	set_fs(fs);
-#endif
+	(void)intf;
+	(void)data;
 	return 0;
 }
 

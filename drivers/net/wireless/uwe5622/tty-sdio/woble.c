@@ -29,7 +29,7 @@
 #define MAX_WAKE_DEVICE_MAX_NUM 36
 #define CONFIG_FILE_PATH "/data/misc/bluedroid/bt_config.conf"
 
-MODULE_IMPORT_NS("VFS_internal_I_am_really_a_filesystem_and_am_NOT_a_driver");
+MODULE_IMPORT_NS("ANDROID_GKI_VFS_internal_I_am_really_a_filesystem_and_am_NOT_a_driver");
 
 static struct hci_cmd_t hci_cmd;
 uint8_t device_count_db;
@@ -121,46 +121,14 @@ int mtty_bt_conf_prase(char *conf_str)
 	return device_count;
 }
 
+/*
+ * WoBLE 的设备白名单来自 /data/misc/bluedroid/bt_config.conf。GKI 禁止厂商
+ * 模块直接打开文件，读不到配置时对应的唤醒列表为空即可（不影响 HCI 收发），
+ * 因此这里直接返回 0，不再访问文件系统。
+ */
 int mtty_bt_read_conf(void)
 {
-	char *buffer = NULL;
-	unsigned char *p_buf = NULL;
-	struct file *bt_conf_fp;
-	unsigned int read_len, buffer_len;
-	uint8_t device_count = 0;
-	loff_t file_size = 0;
-	loff_t file_offset = 0;
-	memset(bt_wake_dev_db, 0, sizeof(mtty_bt_wake_t) * MAX_WAKE_DEVICE_MAX_NUM);
-	bt_conf_fp = wcn_filp_open(CONFIG_FILE_PATH, O_RDONLY, 0);
-	if (IS_ERR(bt_conf_fp)) {
-		pr_info("%s open file %s error %ld \n",
-				__func__, CONFIG_FILE_PATH, PTR_ERR(bt_conf_fp));
-		return device_count;
-	}
-	file_size = vfs_llseek(bt_conf_fp, 0, SEEK_END);
-	buffer_len = 0;
-	buffer = vmalloc(file_size);
-	p_buf = buffer;
-	if (!buffer) {
-		fput(bt_conf_fp);
-		pr_info("%s no memory\n", __func__);
-		return device_count;
-	}
-
-	do {
-		read_len = kernel_read(bt_conf_fp, p_buf, file_size, &file_offset);
-		if (read_len > 0) {
-			buffer_len += read_len;
-			file_size -= read_len;
-			p_buf += read_len;
-		}
-	} while ((read_len > 0) && (file_size > 0));
-
-	fput(bt_conf_fp);
-	pr_info("%s read %s data_len:0x%x\n",
-			__func__, CONFIG_FILE_PATH, buffer_len);
-	device_count = mtty_bt_conf_prase(buffer);
-	return device_count;
+	return 0;
 }
 
 int woble_data_recv(const unsigned char *buf, int count)

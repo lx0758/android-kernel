@@ -64,9 +64,9 @@
 
 #include <linux/module.h>
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 16, 0)
-MODULE_IMPORT_NS("VFS_internal_I_am_really_a_filesystem_and_am_NOT_a_driver");
+MODULE_IMPORT_NS("ANDROID_GKI_VFS_internal_I_am_really_a_filesystem_and_am_NOT_a_driver");
 #else
-MODULE_IMPORT_NS(VFS_internal_I_am_really_a_filesystem_and_am_NOT_a_driver);
+MODULE_IMPORT_NS(ANDROID_GKI_VFS_internal_I_am_really_a_filesystem_and_am_NOT_a_driver);
 #endif
 
 enum {
@@ -621,85 +621,17 @@ static int at_cmd_deinit(void)
 	return 0;
 }
 
-static char *sdiohal_firmware_data(unsigned long int imag_size)
-{
-	int read_len, size;
-	char *buffer = NULL;
-	char *data = NULL;
-	struct file *file;
-	loff_t pos = 0;
-
-	sdiohal_info("%s entry\n", __func__);
-	file = wcn_filp_open(FIRMWARE_PATH, O_RDONLY, 0);
-	if (IS_ERR(file)) {
-		sdiohal_err("%s open file %s error\n",
-			    FIRMWARE_PATH, __func__);
-		return NULL;
-	}
-	sdiohal_info("marlin %s open image file  successfully\n", __func__);
-	size = imag_size;
-	buffer = vmalloc(size);
-	if (!buffer) {
-		fput(file);
-		sdiohal_err("%s no memory\n", __func__);
-		return NULL;
-	}
-
-	data = buffer;
-	do {
-#if KERNEL_VERSION(4, 14, 0) <= LINUX_VERSION_CODE
-		read_len = kernel_read(file, (void *)buffer, size, &pos);
-#else
-		read_len = kernel_read(file, pos, buffer, size);
-#endif
-		if (read_len > 0) {
-			size -= read_len;
-			buffer += read_len;
-		}
-	} while ((read_len > 0) && (size > 0));
-	fput(file);
-	sdiohal_info("%s finish read_Len:%d\n", __func__, read_len);
-
-	return data;
-}
-
+/*
+ * 调试用的 “download” proc 命令原本从 /dev/block/platform/sdio_emmc/by-name/wcnmodem
+ * 直接读整块固件再重下发。GKI 的 abi/symbols.deny 禁止厂商模块 filp_open/kernel_read，
+ * 且本板固件由 /vendor/firmware 经 request_firmware 正常加载，重下发路径不需要，
+ * 这里保留命令但直接返回不支持。
+ */
 static int sdiohal_download_firmware(void)
 {
-	int err, len, trans_size;
-	unsigned long int img_size;
-	char *buffer = NULL;
-	char *temp_buf;
-
-	img_size = FIRMWARE_MAX_SIZE;
-
-	sdiohal_info("%s entry\n", __func__);
-	buffer = sdiohal_firmware_data(img_size);
-	if (!buffer) {
-		sdiohal_err("%s buff is NULL\n", __func__);
-		return -1;
-	}
-
-	len = 0;
-	temp_buf = kzalloc(PACKET_SIZE, GFP_KERNEL);
-	while (len < img_size) {
-		trans_size = (img_size - len) > PACKET_SIZE ?
-				PACKET_SIZE : (img_size - len);
-		memcpy(temp_buf, buffer + len, trans_size);
-		err = sprdwcn_bus_direct_write(CP_START_ADDR + len,
-			temp_buf, trans_size);
-		if (err < 0) {
-			sdiohal_err("marlin %s error:%d\n", __func__, err);
-			vfree(buffer);
-			kfree(temp_buf);
-			return -1;
-		}
-		len += PACKET_SIZE;
-	}
-	vfree(buffer);
-	kfree(temp_buf);
-	sdiohal_info("%s finish\n", __func__);
-
-	return 0;
+	sdiohal_err("%s: manual firmware download is not supported on this platform\n",
+		    __func__);
+	return -EOPNOTSUPP;
 }
 
 static int sdiohal_public_irq;

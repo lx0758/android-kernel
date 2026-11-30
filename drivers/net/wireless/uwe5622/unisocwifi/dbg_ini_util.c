@@ -10,39 +10,18 @@
 #include "sprdwl.h"
 
 #define LOAD_BUF_SIZE 1024
-#define MAX_PATH_NUM  3
-
-static char *dbg_ini_file_path[MAX_PATH_NUM] = {
-	"/data/misc/wifi/wifi_dbg.ini",
-	"/vendor/etc/wifi/wifi_dbg.ini",
-	"/etc/wifi_dbg.ini"
-};
-
+/*
+ * wifi_dbg.ini 是调试开关文件，原实现从 /data、/vendor/etc、/etc 三处
+ * filp_open 读取。GKI 的 abi/symbols.deny 禁止厂商模块直接打开文件，
+ * 而调试参数不是功能必需项，这里直接返回 -ENOENT，调用方按“没有调试配置”
+ * 处理（dbg_util_init 返回 -EINVAL，不会阻断 WiFi 初始化）。
+ */
 static int dbg_load_ini_resource(char *path[], char *buf, int size)
 {
-	int ret;
-	int index = 0;
-	struct file *filp = (struct file *)-ENOENT;
-
-	for (index = 0; index < MAX_PATH_NUM; index++) {
-		filp = wcn_filp_open(path[index], O_RDONLY, S_IRUSR);
-		if (!IS_ERR(filp)) {
-			pr_info("find wifi_dbg.ini file in %s\n", path[index]);
-			break;
-		}
-	}
-	if (IS_ERR(filp))
-		return -ENOENT;
-
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 14, 1)
-	ret = kernel_read(filp, buf, size, &filp->f_pos);
-#else
-	ret = kernel_read(filp, filp->f_pos, buf, size);
-#endif
-
-	filp_close(filp, NULL);
-
-	return ret;
+	(void)path;
+	(void)buf;
+	(void)size;
+	return -ENOENT;
 }
 
 static int get_valid_line(char *buf, int buf_size, char *line, int line_size)
@@ -164,7 +143,7 @@ int dbg_util_init(struct dbg_ini_cfg *cfg)
 	if (buf == NULL)
 		return -ENOMEM;
 
-	ret = dbg_load_ini_resource(dbg_ini_file_path, buf, LOAD_BUF_SIZE);
+	ret = dbg_load_ini_resource(NULL, buf, LOAD_BUF_SIZE);
 	if (ret <= 0) {
 		kfree(buf);
 		return -EINVAL;

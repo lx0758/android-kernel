@@ -4,6 +4,7 @@
 #include <linux/string.h>
 #include <linux/uaccess.h>
 #include <linux/fs.h>
+#include <linux/firmware.h>
 #include <linux/file.h>
 #include <linux/proc_fs.h>
 #include <linux/slab.h>
@@ -400,55 +401,46 @@ static int wifi_nvm_buf_operate(char *pBuf, int file_len, void *p_data)
 	return 0;
 }
 
+/*
+ * 读取 WiFi 板级参数文件（wifi_<chipid>_<ant>ant.ini）。
+ *
+ * 原实现 filp_open + kernel_read；GKI 的 abi/symbols.deny 禁止厂商模块直接
+ * 打开文件，因此改为 request_firmware()。文件安装在内核命令行
+ * firmware_class.path=/vendor/firmware 指向的目录，路径中的目录前缀会被剥掉。
+ */
 static int wifi_nvm_parse(const char *path, void *p_data)
 {
-	unsigned char *p_buf = NULL;
-	unsigned int read_len, buffer_len;
-	struct file *file;
-	char *buffer = NULL;
-	loff_t file_size = 0;
-	loff_t offset = 0;
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 14, 0)
-	loff_t file_offset = 0;
-#endif
-	int ret = 0;
+	const struct firmware *fw;
+	const char *name = path;
+	const char *slash;
+	char *buf;
+	int ret;
 
-	file = wcn_filp_open(path, O_RDONLY, 0);
-	if (IS_ERR(file)) {
-		pr_err("open file %s error\n", path);
+	if (!path || !*path)
+		return -1;
+
+	slash = strrchr(path, '/');
+	if (slash)
+		name = slash + 1;
+
+	ret = request_firmware(&fw, name, NULL);
+	if (ret) {
+		pr_err("request_firmware(%s) failed: %d\n", name, ret);
 		return -1;
 	}
 
-	file_size = vfs_llseek(file, 0, SEEK_END);
-	buffer_len = 0;
-	buffer = vmalloc(file_size);
-	p_buf = buffer;
-	if (!buffer) {
-		fput(file);
-		wl_err("no memory\n");
+	/* 解析器会就地切分 key=value 行，固件缓冲区是 const，先复制一份。 */
+	buf = kmemdup(fw->data, fw->size, GFP_KERNEL);
+	wl_info("%s read %s data_len:0x%zx\n", __func__, name, fw->size);
+	if (!buf) {
+		release_firmware(fw);
 		return -1;
 	}
 
-	do {
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 14, 0)
-		read_len = kernel_read(file, p_buf, file_size, &file_offset);
-#else
-		read_len = kernel_read(file, offset, p_buf, file_size);
-#endif
-		if (read_len > 0) {
-			buffer_len += read_len;
-			file_size -= read_len;
-			p_buf += read_len;
-			offset += read_len;
-		}
-	} while ((read_len > 0) && (file_size > 0));
-
-	fput(file);
-
-	wl_info("%s read %s data_len:0x%x\n", __func__, path, buffer_len);
-	ret = wifi_nvm_buf_operate(buffer, buffer_len, p_data);
-	vfree(buffer);
-	wl_info("%s(), ok!\n", __func__);
+	ret = wifi_nvm_buf_operate(buf, fw->size, p_data);
+	kfree(buf);
+	release_firmware(fw);
+	wl_info("%s(), ret:%d\n", __func__, ret);
 	return ret;
 }
 

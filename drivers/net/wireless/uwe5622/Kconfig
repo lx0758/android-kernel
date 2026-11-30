@@ -1,10 +1,15 @@
 config SPARD_WLAN_SUPPORT
-	bool "Unisoc wireless Support"
+	tristate "Unisoc wireless Support"
 	select AW_WIFI_DEVICE_UWE5622 if ARCH_SUNXI
 	select AW_BIND_VERIFY if ARCH_SUNXI
 	select RK_WIFI_DEVICE_UWE5622 if ARCH_ROCKCHIP
 	help
 	  This is support for spreadtrum wireless chip.
+
+	  This is a tristate symbol: a board kernel is a mixed build and has
+	  no vmlinux of its own, so the driver directory can only be built
+	  as modules. Declare it as "=m" in the board fragment; a "=y"
+	  would be silently dropped.
 
 if SPARD_WLAN_SUPPORT
 source "drivers/net/wireless/uwe5622/unisocwcn/Kconfig"

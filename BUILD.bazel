@@ -1196,6 +1196,10 @@ _ORANGEPI3B_MODULE_OUTS = [
     "drivers/net/phy/motorcomm.ko",
     "drivers/net/pcs/pcs_xpcs.ko",
     "drivers/net/wireless/virtual/mac80211_hwsim.ko",
+    # UWE5622 组合芯片：SDIO 核 → WiFi / 蓝牙 tty（树外驱动 vendor 进内核树）
+    "drivers/net/wireless/uwe5622/tty-sdio/sprdbt_tty.ko",
+    "drivers/net/wireless/uwe5622/unisocwcn/uwe5622_bsp_sdio.ko",
+    "drivers/net/wireless/uwe5622/unisocwifi/sprdwl_ng.ko",
     "drivers/nvmem/nvmem-rockchip-otp.ko",
     "drivers/nvmem/nvmem_rockchip_efuse.ko",
     "drivers/phy/rockchip/phy-rockchip-emmc.ko",
