@@ -707,6 +707,12 @@ int sprdwl_event_ftm(struct sprdwl_vif *vif, u8 *data, u16 len)
 		sprdwl_ftm_session_ended(priv, status);
 		break;
 	case RTT_PER_DEST_RES:
+		if (len < sizeof(*res)) {
+			wl_ndev_log(L_ERR, vif->ndev,
+				    "%s: short FTM event (%u bytes)\n",
+				    __func__, len);
+			break;
+		}
 		res = (struct ftm_per_dest_res *)data;
 		sprdwl_ftm_event_per_dest_res(priv, res);
 		break;

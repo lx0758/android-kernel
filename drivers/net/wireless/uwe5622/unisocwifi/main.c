@@ -192,7 +192,12 @@ static struct sk_buff *sprdwl_fill_pppoe_llc_header(struct sk_buff *skb)
 	return skb;
 }
 #endif
-static int sprdwl_start_xmit(struct sk_buff *skb, struct net_device *ndev)
+/*
+ * 返回类型必须与 net_device_ops.ndo_start_xmit 完全一致（netdev_tx_t）。
+ * 这里历史上写的是 int；在启用 KCFI 的内核上，int 与 enum netdev_tx 的函数
+ * 原型哈希不同，任何发包都会在 dev_hard_start_xmit 触发 CFI trap 并 panic。
+ */
+static netdev_tx_t sprdwl_start_xmit(struct sk_buff *skb, struct net_device *ndev)
 {
 	struct sprdwl_vif *vif = netdev_priv(ndev);
 	int ret = 0;
@@ -962,7 +967,6 @@ static int sprdwl_set_mac(struct net_device *dev, void *addr)
 			dev_addr_set(dev, sa->sa_data);
 #else
 			memcpy(dev->dev_addr, sa->sa_data, ETH_ALEN);
-			memcpy(dev->dev_addr_shadow, sa->sa_data, ETH_ALEN);
 #endif
 		} else {
 			vif->has_rand_mac = false;
@@ -972,7 +976,6 @@ static int sprdwl_set_mac(struct net_device *dev, void *addr)
 			dev_addr_set(dev, vif->mac);
 #else
 			memcpy(dev->dev_addr, vif->mac, ETH_ALEN);
-			memcpy(dev->dev_addr_shadow, sa->sa_data, ETH_ALEN);
 #endif
 		}
 	}

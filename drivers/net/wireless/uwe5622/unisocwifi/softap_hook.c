@@ -30,49 +30,14 @@ static bool is_valid_channel(struct wiphy *wiphy, int chn)
 	return false;
 }
 
+/*
+ * softap.ini 只用于覆盖默认的 1 信道。GKI 禁止厂商模块直接打开文件，
+ * 该文件也不是必需项：返回 -EINVAL 让调用方保留固件/默认信道。
+ */
 static int sprdwl_get_softap_chan(u8 *path)
 {
-	int ret;
-	int chn;
-	struct file *fp = NULL;
-#ifdef setfs
-	mm_segment_t fs;
-#endif
-	char buf[64] = {0};
-
-	if (path == NULL)
-		return -EINVAL;
-
-	fp = filp_open(path, O_RDONLY, 0);
-	if (IS_ERR(fp)) {
-		wl_err("Open file: %s failed(%ld)\n", path, PTR_ERR(fp));
-		return -EINVAL;
-	}
-
-#ifdef setfs
-	fs = get_fs();
-	set_fs(get_ds());
-#endif
-
-	ret = kernel_read(fp, buf, sizeof(buf), &fp->f_pos);
-
-	filp_close(fp, NULL);
-#ifdef setfs
-	set_fs(fs);
-#endif
-
-	if (ret <= 0) {
-		wl_err("read file failed, ret = %d\n", ret);
-		return -EINVAL;
-	}
-
-	ret = sscanf(buf, "channel=%d\n", &chn);
-	if (ret != 1) {
-		wl_err("Keywords channel not found in %s\n", path);
-		return -EINVAL;
-	}
-
-	return chn;
+	(void)path;
+	return -EINVAL;
 }
 
 void sprdwl_hook_reset_channel(struct wiphy *wiphy,

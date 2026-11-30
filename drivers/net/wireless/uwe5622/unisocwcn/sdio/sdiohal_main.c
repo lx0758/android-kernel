@@ -801,8 +801,10 @@ int sdiohal_writel(unsigned int system_addr, void *buf)
 		return -1;
 
 #ifdef CONFIG_ARCH_SUNXI
-	if (p_data->dt_rw_fail)
+	if (p_data->dt_rw_fail) {
+		sdiohal_card_unlock(p_data);
 		return -1;
+	}
 #endif
 
 	sdiohal_resume_check();
@@ -846,8 +848,10 @@ int sdiohal_readl(unsigned int system_addr, void *buf)
 		return -1;
 
 #ifdef CONFIG_ARCH_SUNXI
-	if (p_data->dt_rw_fail)
+	if (p_data->dt_rw_fail) {
+		sdiohal_card_unlock(p_data);
 		return -1;
+	}
 #endif
 
 	sdiohal_resume_check();
@@ -944,8 +948,10 @@ int sdiohal_dt_write(unsigned int system_addr,
 		return -1;
 
 #ifdef CONFIG_ARCH_SUNXI
-	if (p_data->dt_rw_fail)
+	if (p_data->dt_rw_fail) {
+		sdiohal_card_unlock(p_data);
 		return -1;
+	}
 #endif
 
 	sdiohal_resume_check();
@@ -1002,8 +1008,10 @@ int sdiohal_dt_read(unsigned int system_addr, void *buf,
 		return -1;
 
 #ifdef CONFIG_ARCH_SUNXI
-	if (p_data->dt_rw_fail)
+	if (p_data->dt_rw_fail) {
+		sdiohal_card_unlock(p_data);
 		return -1;
+	}
 #endif
 
 	sdiohal_resume_check();
@@ -1109,6 +1117,8 @@ void sdiohal_set_carddump_status(unsigned int flag)
 			(p_data->irq_num > 0))
 			disable_irq(p_data->irq_num);
 		sdiohal_info("disable rx int for dump\n");
+	} else {
+		p_data->dt_rw_fail = 0;
 	}
 
 #if SDIO_DUMP_CHANNEL_DATA
@@ -2168,8 +2178,8 @@ void sdiohal_remove_card(void)
 /*
  * Power-cycle the chip through the MMC core and enable function 1 again.
  * On boards with an mmc-pwrseq this pulses the chip's reset line, the same
- * as unbinding and rebinding the SDIO host. Only used during start-up,
- * before the SDIO interrupt is claimed and before firmware is loaded.
+ * as unbinding and rebinding the SDIO host. Only used while powering the
+ * chip up, before the SDIO interrupt is claimed and before firmware is loaded.
  */
 int sdiohal_hw_reset_card(void)
 {
@@ -2274,6 +2284,23 @@ int sdiohal_scan_card(void)
 		} else
 			pm_runtime_put_noidle(&func->dev);
 		/* calling rescan callback to inform download */
+		if (scan_card_notify != NULL)
+			scan_card_notify();
+		sdiohal_info("scan end!\n");
+		return 0;
+#endif
+
+#ifdef CONFIG_AW_BOARD
+		/*
+		 * sdiohal_remove_card() leaves the card and this driver in
+		 * place here, so registering the driver again below would
+		 * fail. Reset the chip instead and report the card as a
+		 * probe does.
+		 */
+		ret = sdiohal_hw_reset_card();
+		if (ret)
+			return ret;
+		atomic_set(&p_data->xmit_start, 1);
 		if (scan_card_notify != NULL)
 			scan_card_notify();
 		sdiohal_info("scan end!\n");

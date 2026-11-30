@@ -31,45 +31,13 @@ static int sprdwl_nl_send_generic(struct genl_info *info, u8 attr, u8 cmd,
 				  u32 len, u8 *data);
 static struct genl_family sprdwl_nl_genl_family;
 
+/*
+ * 原来的 psm 开关从 /data/misc/wifi/psm 读取；GKI 禁止厂商模块直接打开文件，
+ * 且该文件不是功能必需项。返回 -ENOENT 让调用方跳过 psm cap 设置。
+ */
 static int sprdwl_get_flag(void)
 {
-	struct file *fp = NULL;
-#ifdef setfs
-	mm_segment_t fs;
-#endif
-	loff_t *pos;
-	int flag = 0;
-	char file_data[2];
-	unsigned long long tmp;
-
-	fp = wcn_filp_open(SPRDWL_PSM_PATH, O_RDONLY, 0);
-	if (IS_ERR(fp)) {
-		wl_err("open file:%s failed\n", SPRDWL_PSM_PATH);
-		return PTR_ERR(fp);
-	}
-#ifdef setfs
-	fs = get_fs();
-	set_fs(KERNEL_DS);
-#endif
-
-	pos = &fp->f_pos;
-	kernel_read(fp, file_data, 1, pos);
-
-	filp_close(fp, NULL);
-#ifdef setfs
-	set_fs(fs);
-#endif
-
-	file_data[1] = 0;
-	if (kstrtoull(file_data, 10, &tmp)) {
-		wl_err("%s: get value invald\n", __func__);
-		return flag;
-	}
-	if (tmp)
-		flag = SPRDWL_STA_GC_EN_SLEEP;
-	else
-		flag = SPRDWL_STA_GC_NO_SLEEP;
-	return flag;
+	return -ENOENT;
 }
 
 static int sprdwl_cmd_set_psm_cap(struct sprdwl_vif *vif)

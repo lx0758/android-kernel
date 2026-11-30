@@ -605,69 +605,18 @@ EXPORT_SYMBOL_GPL(wcn_get_chip_name);
  * wifi or bt to insmod driver statically.
  * return: 0: unisoc module; -1: other module
  */
-#ifdef CONFIG_WCN_CHECK_MODULE_VENDOR
-static int marlin_find_sdio_device_id(unsigned char *path)
-{
-	int i, open_cnt = 6;
-	struct file *filp;
-	loff_t pos;
-	unsigned char read_buf[64], sdio_id_path[64];
-	char *sdio_id_pos;
-
-	sprintf(sdio_id_path, path);
-	for (i = 0; i < open_cnt; i++) {
-		filp = wcn_filp_open(sdio_id_path, O_RDONLY, 0644);
-		if (IS_ERR(filp))
-			msleep(100);
-		else
-			break;
-	}
-	if (i >= open_cnt) {
-		WCN_ERR("%s open %s fail no.%d cnt=%d\n", __func__,
-			sdio_id_path, (int)IS_ERR(filp), i);
-		/* other module */
-		return -1;
-	}
-	WCN_INFO("%s open %s success cnt=%d\n", __func__,
-		 sdio_id_path, i);
-	pos = 0;
-	kernel_read(filp, read_buf, sizeof(read_buf), &pos);
-	WCN_INFO("%s read_buf: %s\n", __func__, read_buf);
-	sdio_id_pos = strstr(read_buf, "SDIO_ID=0000:0000");
-	if (!sdio_id_pos) {
-		WCN_ERR("%s sdio id not match (0000:0000)\n", __func__);
-		filp_close(filp, NULL);
-		/* other module */
-		return -1;
-	}
-	filp_close(filp, NULL);
-	WCN_INFO("%s: This is unisoc module\n", __func__);
-
-	/* unisoc module */
-	return 0;
-}
-#endif
-
 #define SDIO_DEVICE_ID_PATH0 ("/sys/bus/sdio/devices/mmc0:8800:1/uevent")
 #define SDIO_DEVICE_ID_PATH1 ("/sys/bus/sdio/devices/mmc1:8800:1/uevent")
 #define SDIO_DEVICE_ID_PATH2 ("/sys/bus/sdio/devices/mmc2:8800:1/uevent")
 int marlin_get_wcn_module_vendor(void)
 {
-	int ret = 0;
-
-#ifdef CONFIG_WCN_CHECK_MODULE_VENDOR
-	ret = marlin_find_sdio_device_id(SDIO_DEVICE_ID_PATH1);
-	if (!ret)
-		return ret;
-	ret = marlin_find_sdio_device_id(SDIO_DEVICE_ID_PATH2);
-	if (!ret)
-		return ret;
-	ret = marlin_find_sdio_device_id(SDIO_DEVICE_ID_PATH0);
-	return ret;
-#endif
-
-	/* unisoc module */
-	return ret;
+	/*
+	 * 原实现（CONFIG_WCN_CHECK_MODULE_VENDOR）读取
+	 * /sys/bus/sdio/devices/<dev>/uevent 判断模块厂商，需要 filp_open；
+	 * GKI 禁止厂商模块直接打开文件。本板只使用板载 UWE5622，
+	 * 直接按 unisoc 模块返回。
+	 */
+	return 0;
 }
 EXPORT_SYMBOL_GPL(marlin_get_wcn_module_vendor);
 
@@ -709,73 +658,14 @@ const char *strno(int subsys)
 /* #undef E2S */
 }
 
-/* tsx/dac init */
-static int marlin_tsx_cali_data_read(struct tsx_data *p_tsx_data)
-{
-	u32 size = 0;
-	u32 read_len = 0;
-	struct file *file;
-	loff_t offset = 0;
-	char *pdata;
-
-	file = wcn_filp_open(WCN_AFC_CALI_PATH, O_RDONLY, 0);
-	if (IS_ERR(file)) {
-		WCN_ERR("open file error\n");
-		return -1;
-	}
-	WCN_INFO("open image "WCN_AFC_CALI_PATH" successfully\n");
-
-	/* read file to buffer */
-	size = sizeof(struct tsx_data);
-	pdata = (char *)p_tsx_data;
-	do {
-#if KERNEL_VERSION(4, 14, 0) <= LINUX_VERSION_CODE
-		read_len = kernel_read(file, (void *)pdata, size, &offset);
-#else
-		read_len = kernel_read(file, offset, pdata, size);
-#endif
-
-		if (read_len > 0) {
-			size -= read_len;
-			pdata += read_len;
-		}
-	} while ((read_len > 0) && (size > 0));
-	fput(file);
-	WCN_INFO("After read, data =%p dac value %02x\n", pdata,
-			 p_tsx_data->dac);
-
-	return 0;
-}
-
+/* tsx/dac init
+ *
+ * 原实现从 WCN_AFC_CALI_PATH 读校准值，但上层当前固定返回 0（不走校准）。
+ * 这里保留固定行为，去掉直接文件读取：GKI 不允许模块 filp_open。
+ */
 static u16 marlin_tsx_cali_data_get(void)
 {
-	int ret;
-
 	return 0;
-
-	WCN_INFO("tsx cali init flag %d\n", marlin_dev->tsxcali.init_flag);
-
-	if (marlin_dev->tsxcali.init_flag == AFC_CALI_READ_FINISH)
-		return marlin_dev->tsxcali.tsxdata.dac;
-
-	ret = marlin_tsx_cali_data_read(&marlin_dev->tsxcali.tsxdata);
-	marlin_dev->tsxcali.init_flag = AFC_CALI_READ_FINISH;
-	if (ret != 0) {
-		marlin_dev->tsxcali.tsxdata.dac = 0xffff;
-		WCN_INFO("tsx cali read fail! default 0xffff\n");
-		return marlin_dev->tsxcali.tsxdata.dac;
-	}
-
-	if (marlin_dev->tsxcali.tsxdata.flag != AFC_CALI_FLAG) {
-		marlin_dev->tsxcali.tsxdata.dac = 0xffff;
-		WCN_INFO("tsx cali flag fail! default 0xffff\n");
-		return marlin_dev->tsxcali.tsxdata.dac;
-	}
-	WCN_INFO("dac flag %d value:0x%x\n",
-			    marlin_dev->tsxcali.tsxdata.flag,
-			    marlin_dev->tsxcali.tsxdata.dac);
-
-	return marlin_dev->tsxcali.tsxdata.dac;
 }
 
 #define marlin_firmware_get_combin_info(buffer) \
@@ -926,61 +816,64 @@ static const struct imageinfo *marlin_judge_images(const unsigned char *buffer)
 	return NULL;
 }
 
+/*
+ * 读取固件镜像的 [offset, offset+imag_size) 窗口。
+ *
+ * 原实现直接 filp_open/kernel_read 读绝对路径；GKI 的 abi/symbols.deny 明确
+ * 禁止厂商模块直接打开文件，因此改为 request_firmware()（固件搜索路径由
+ * 内核命令行 firmware_class.path=/vendor/firmware 指定）。路径里的目录前缀
+ * 会被剥掉，因为固件加载器只接受相对固件目录的文件名。
+ *
+ * 返回 vmalloc 分配的 imag_size 字节缓冲区（不足部分清零），失败返回 NULL。
+ */
 static char *load_firmware_data_path(const char *path, loff_t offset,
 	unsigned long int imag_size)
 {
-	int read_len, size, i, opn_num_max = 1;
-	char *buffer = NULL;
-	char *data = NULL;
-	struct file *file;
+	const struct firmware *fw;
+	const char *name = path;
+	char *buffer;
+	unsigned long int copy_size;
+	const char *slash;
+	int ret;
 
-	WCN_DEBUG("%s Enter\n", __func__);
-	file = wcn_filp_open(path, O_RDONLY, 0);
-	for (i = 1; i <= opn_num_max; i++) {
-		if (IS_ERR(file)) {
-			WCN_DEBUG("%s: try open file %s,count_num:%d\n",
-				  __func__, path, i);
-			ssleep(1);
-			file = wcn_filp_open(path, O_RDONLY, 0);
-		} else
-			break;
-	}
-	if (IS_ERR(file)) {
-		WCN_ERR("%s: open file %s error\n",
-			__func__, path);
+	if (!path || !*path)
+		return NULL;
+
+	slash = strrchr(path, '/');
+	if (slash)
+		name = slash + 1;
+
+	ret = request_firmware(&fw, name, NULL);
+	if (ret) {
+		WCN_ERR("%s: request_firmware(%s) failed: %d\n",
+			__func__, name, ret);
 		return NULL;
 	}
-	WCN_DEBUG("marlin %s open image file sucessfully\n",
-		  __func__);
-	size = imag_size;
-	buffer = vmalloc(size);
+
+	if (offset < 0 || (u64)offset >= fw->size) {
+		WCN_ERR("%s: offset %lld beyond %s size %zu\n",
+			__func__, offset, name, fw->size);
+		release_firmware(fw);
+		return NULL;
+	}
+
+	copy_size = fw->size - offset;
+	if (copy_size > imag_size)
+		copy_size = imag_size;
+
+	buffer = vmalloc(imag_size);
 	if (!buffer) {
-		fput(file);
-		WCN_ERR("no memory for image\n");
+		release_firmware(fw);
+		WCN_ERR("%s: no memory for image\n", __func__);
 		return NULL;
 	}
+	memset(buffer, 0, imag_size);
+	memcpy(buffer, fw->data + offset, copy_size);
+	release_firmware(fw);
 
-	data = buffer;
-	do {
-#if KERNEL_VERSION(4, 14, 0) <= LINUX_VERSION_CODE
-		read_len = kernel_read(file, (void *)buffer, size, &offset);
-#else
-		read_len = kernel_read(file, offset, buffer, size);
-#endif
-		if (read_len > 0) {
-			size -= read_len;
-			buffer += read_len;
-		}
-	} while ((read_len > 0) && (size > 0));
-	fput(file);
-	WCN_DEBUG("%s finish read_Len:%d\n", __func__, read_len);
-#if KERNEL_VERSION(4, 14, 0) > LINUX_VERSION_CODE
-	/* kernel_read return value changed. */
-	if (read_len <= 0)
-		return NULL;
-#endif
-
-	return data;
+	WCN_DEBUG("%s: %s offset %lld copied %lu bytes\n",
+		  __func__, name, offset, copy_size);
+	return buffer;
 }
 
 static int sprdwcn_bus_direct_write_dispack(unsigned int addr, const void *buf,
@@ -1104,7 +997,8 @@ load_fw:
 		if (!buffer) {
 			load_fw_cnt++;
 			WCN_DEBUG("%s buff is NULL\n", __func__);
-			if (load_fw_cnt < WCN_FW_MAX_PATH_NUM) {
+			if (load_fw_cnt < WCN_FW_MAX_PATH_NUM &&
+			    wcn_fw_path[load_fw_cnt]) {
 				sprintf(BTWF_FIRMWARE_PATH, "%s%s",
 					wcn_fw_path[load_fw_cnt],
 					WCN_FW_NAME);
@@ -2962,6 +2856,8 @@ void marlin_cp2_reset(void)
 	marlin_dev->first_power_on_flag = 0;
 	marlin_set_power(MARLIN_WIFI, false);
 	marlin_set_power(MARLIN_BLUETOOTH, false);
+	/* A bus error refuses every power-up until this is cleared */
+	sprdwcn_bus_set_carddump_status(false);
 }
 EXPORT_SYMBOL_GPL(marlin_cp2_reset);
 
@@ -3265,6 +3161,10 @@ static void pre_btwifi_download_sdio(struct work_struct *work)
 		 */
 		if (check_cp_ready() != 0) {
 			sprdwcn_bus_set_carddump_status(true);
+			/* 下载失败也必须唤醒等待方，否则 marlin_schedule_download_wq()
+			 * 会空等 POWERUP_WAIT_MS（30s），拖慢开机和蓝牙上电。
+			 */
+			complete(&marlin_dev->download_done);
 			return;
 		}
 #ifdef CONFIG_MEM_PD
@@ -3281,8 +3181,12 @@ static void pre_btwifi_download_sdio(struct work_struct *work)
 		switch_cp2_log(false);
 #endif
 #endif
-		complete(&marlin_dev->download_done);
+	} else {
+		/* 固件获取/下载失败同样要唤醒等待方（见上）。 */
+		WCN_ERR("%s: firmware download failed\n", __func__);
 	}
+
+	complete(&marlin_dev->download_done);
 }
 
 /* for example: wifipa bound XTLEN3 */

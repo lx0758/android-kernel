@@ -38,6 +38,20 @@
 #endif
 #include "rx_msg.h"
 
+/*
+ * AOSP 的 android17-6.18 内核（6.18.33）已经 backport 了上游 7.1/7.2 的
+ * cfg80211 操作签名，但 LINUX_VERSION_CODE 仍然是 6.18，不能用上游版本号
+ * 判断。以树内 include/net/cfg80211.h 的实际签名为准：
+ *
+ *   - wdev ops：add_key/del_key/set_default_*、add/del/change/get/dump_station、
+ *     cfg80211_new_sta/del_sta 全部接收 struct wireless_dev（并带 link_id）；
+ *   - remain_on_channel：接收 wdev + duration + u64 *cookie + const u8 *rx_addr。
+ *
+ * 这两个宏只描述本树的能力；驱动作为板级内核的一部分随该树编译。
+ */
+#define SPRDWL_CFG80211_WDEV_OPS	1
+#define SPRDWL_CFG80211_REMAIN_RX_ADDR	1
+
 #ifdef DFS_MASTER
 #include "11h.h"
 #endif
@@ -581,26 +595,21 @@ static int sprdwl_cfg80211_del_iface(struct wiphy *wiphy,
 				     struct wireless_dev *wdev)
 {
 	struct sprdwl_priv *priv = wiphy_priv(wiphy);
-	struct sprdwl_vif *vif = NULL, *tmp_vif = NULL;
+	struct sprdwl_vif *vif;
 
 	if (sprdwl_intf_is_exit(priv)) {
 		wiphy_err(wiphy, "%s driver removing!\n", __func__);
 		return 0;
 	}
 	spin_lock_bh(&priv->list_lock);
-	list_for_each_entry_safe(vif, tmp_vif, &priv->vif_list, vif_node) {
-		if (&vif->wdev == wdev)
-			break;
+	list_for_each_entry(vif, &priv->vif_list, vif_node) {
+		if (&vif->wdev == wdev) {
+			list_del(&vif->vif_node);
+			spin_unlock_bh(&priv->list_lock);
+			return sprdwl_del_iface(priv, vif);
+		}
 	}
 	spin_unlock_bh(&priv->list_lock);
-
-	if (vif != NULL) {
-		sprdwl_del_iface(priv, vif);
-
-		spin_lock_bh(&priv->list_lock);
-		list_del(&vif->vif_node);
-		spin_unlock_bh(&priv->list_lock);
-	}
 
 	return 0;
 }
@@ -736,7 +745,7 @@ static int sprdwl_add_cipher_key(struct sprdwl_vif *vif, bool pairwise,
 	return ret;
 }
 
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(7, 1, 0)
+#if SPRDWL_CFG80211_WDEV_OPS
 static int sprdwl_cfg80211_add_key(struct wiphy *wiphy, struct wireless_dev *wdev,
 				   int link_id, u8 key_index,
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(7, 4, 0)
@@ -854,7 +863,7 @@ static int sprdwl_del_cipher_key(struct sprdwl_vif *vif, u8 key_index,
 			      pairwise, mac_addr);
 }
 
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(7, 1, 0)
+#if SPRDWL_CFG80211_WDEV_OPS
 static int sprdwl_cfg80211_del_key(struct wiphy *wiphy, struct wireless_dev *wdev,
 				   int link_id, u8 key_index,
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(7, 4, 0)
@@ -1218,7 +1227,7 @@ static int sprdwl_cfg80211_stop_ap(struct wiphy *wiphy, struct net_device *ndev)
 	return 0;
 }
 
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(7, 1, 0)
+#if SPRDWL_CFG80211_WDEV_OPS
 static int sprdwl_cfg80211_add_station(struct wiphy *wiphy,
 					   struct wireless_dev *wdev, const u8 *mac,
 					   struct station_parameters *params)
@@ -1234,7 +1243,7 @@ static int sprdwl_cfg80211_add_station(struct wiphy *wiphy,
 }
 #endif
 
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(7, 1, 0)
+#if SPRDWL_CFG80211_WDEV_OPS
 static int sprdwl_cfg80211_del_station(struct wiphy *wiphy,
 					   struct wireless_dev *wdev,
 #else
@@ -1249,7 +1258,7 @@ static int sprdwl_cfg80211_del_station(struct wiphy *wiphy,
 					)
 
 {
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(7, 1, 0)
+#if SPRDWL_CFG80211_WDEV_OPS
 	struct sprdwl_vif *vif = netdev_priv(wdev->netdev);
 #else
 	struct sprdwl_vif *vif = netdev_priv(ndev);
@@ -1259,7 +1268,7 @@ static int sprdwl_cfg80211_del_station(struct wiphy *wiphy,
 #else
 	if (!mac) {
 #endif
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(7, 1, 0)
+#if SPRDWL_CFG80211_WDEV_OPS
 		wl_ndev_log(L_DBG, wdev->netdev, "ignore NULL MAC address!\n");
 #else
 		wl_ndev_log(L_DBG, ndev, "ignore NULL MAC address!\n");
@@ -1267,7 +1276,7 @@ static int sprdwl_cfg80211_del_station(struct wiphy *wiphy,
 		goto out;
 	}
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 4, 83)
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(7, 1, 0)
+#if SPRDWL_CFG80211_WDEV_OPS
 	wl_ndev_log(L_DBG, wdev->netdev, "%s %pM reason:%d\n", __func__, params->mac,
 #else
 	wl_ndev_log(L_DBG, ndev, "%s %pM reason:%d\n", __func__, params->mac,
@@ -1276,7 +1285,7 @@ static int sprdwl_cfg80211_del_station(struct wiphy *wiphy,
 	sprdwl_del_station(vif->priv, vif->ctx_id, params->mac,
 			params->reason_code);
 #else
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(7, 1, 0)
+#if SPRDWL_CFG80211_WDEV_OPS
 	wl_ndev_log(L_DBG, wdev->netdev, "%s %pM\n", __func__, mac);
 #else
 	wl_ndev_log(L_DBG, ndev, "%s %pM\n", __func__, mac);
@@ -1290,7 +1299,7 @@ out:
 	return 0;
 }
 
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(7, 1, 0)
+#if SPRDWL_CFG80211_WDEV_OPS
 static int
 sprdwl_cfg80211_change_station(struct wiphy *wiphy,
 				   struct wireless_dev *wdev, const u8 *mac,
@@ -1350,7 +1359,7 @@ static void sprdwl_ap_fill_sinfo(struct sprdwl_peer_entry *peer,
 	}
 }
 
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(7, 1, 0)
+#if SPRDWL_CFG80211_WDEV_OPS
 static int sprdwl_cfg80211_get_station(struct wiphy *wiphy,
 					   struct wireless_dev *wdev, const u8 *mac,
 					   struct station_info *sinfo)
@@ -1369,10 +1378,10 @@ static int sprdwl_cfg80211_get_station(struct wiphy *wiphy,
 		return 0;
 	}
 
-	sinfo->filled |= BIT(NL80211_STA_INFO_TX_BYTES) |
-			 BIT(NL80211_STA_INFO_TX_PACKETS) |
-			 BIT(NL80211_STA_INFO_RX_BYTES) |
-			 BIT(NL80211_STA_INFO_RX_PACKETS);
+	sinfo->filled |= BIT_ULL(NL80211_STA_INFO_TX_BYTES64) |
+			 BIT_ULL(NL80211_STA_INFO_TX_PACKETS) |
+			 BIT_ULL(NL80211_STA_INFO_RX_BYTES64) |
+			 BIT_ULL(NL80211_STA_INFO_RX_PACKETS);
 	sinfo->tx_bytes = wdev->netdev->stats.tx_bytes;
 	sinfo->tx_packets = wdev->netdev->stats.tx_packets;
 	sinfo->rx_bytes = wdev->netdev->stats.rx_bytes;
@@ -1465,10 +1474,10 @@ static int sprdwl_cfg80211_get_station(struct wiphy *wiphy,
 	struct sprdwl_rate_info *rate;
 	int ret;
 
-	sinfo->filled |= BIT(NL80211_STA_INFO_TX_BYTES) |
-			 BIT(NL80211_STA_INFO_TX_PACKETS) |
-			 BIT(NL80211_STA_INFO_RX_BYTES) |
-			 BIT(NL80211_STA_INFO_RX_PACKETS);
+	sinfo->filled |= BIT_ULL(NL80211_STA_INFO_TX_BYTES64) |
+			 BIT_ULL(NL80211_STA_INFO_TX_PACKETS) |
+			 BIT_ULL(NL80211_STA_INFO_RX_BYTES64) |
+			 BIT_ULL(NL80211_STA_INFO_RX_PACKETS);
 	sinfo->tx_bytes = ndev->stats.tx_bytes;
 	sinfo->tx_packets = ndev->stats.tx_packets;
 	sinfo->rx_bytes = ndev->stats.rx_bytes;
@@ -1623,14 +1632,14 @@ void sprdwl_report_softap(struct sprdwl_vif *vif, u8 is_connect, u8 *addr,
 			netif_carrier_on(vif->ndev);
 			netif_wake_queue(vif->ndev);
 		}
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(7, 1, 0)
+#if SPRDWL_CFG80211_WDEV_OPS
 		cfg80211_new_sta(&vif->wdev, addr, &sinfo, GFP_KERNEL);
 #else
 		cfg80211_new_sta(vif->ndev, addr, &sinfo, GFP_KERNEL);
 #endif
 		wl_ndev_log(L_DBG, vif->ndev, "New station (%pM) connected\n", addr);
 	} else {
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(7, 1, 0)
+#if SPRDWL_CFG80211_WDEV_OPS
 		cfg80211_del_sta(&vif->wdev, addr, GFP_KERNEL);
 #else
 		cfg80211_del_sta(vif->ndev, addr, GFP_KERNEL);
@@ -3196,7 +3205,7 @@ static int sprdwl_cfg80211_remain_on_channel(struct wiphy *wiphy,
 					     struct ieee80211_channel *chan,
 					     unsigned int duration,
 					     u64 cookie, const u8 *rx_addr)
-#elif LINUX_VERSION_CODE >= KERNEL_VERSION(7, 2, 0)
+#elif SPRDWL_CFG80211_REMAIN_RX_ADDR
 static int sprdwl_cfg80211_remain_on_channel(struct wiphy *wiphy,
 					     struct wireless_dev *wdev,
 					     struct ieee80211_channel *chan,
@@ -3210,7 +3219,7 @@ static int sprdwl_cfg80211_remain_on_channel(struct wiphy *wiphy,
 					     u64 *cookie)
 #endif
 {
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(7, 2, 0)
+#if SPRDWL_CFG80211_REMAIN_RX_ADDR
 	(void)rx_addr; /* unused in this driver */
 #endif
 	struct sprdwl_vif *vif = container_of(wdev, struct sprdwl_vif, wdev);
@@ -3864,7 +3873,7 @@ static struct cfg80211_ops sprdwl_cfg80211_ops = {
 	.del_station = sprdwl_cfg80211_del_station,
 	.change_station = sprdwl_cfg80211_change_station,
 	.get_station = sprdwl_cfg80211_get_station,
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(7, 1, 0)
+#if SPRDWL_CFG80211_WDEV_OPS
 	.dump_station = sprdwl_cfg80211_dump_station,
 #endif
 	.libertas_set_mesh_channel = sprdwl_cfg80211_set_channel,

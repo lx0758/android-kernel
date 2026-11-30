@@ -23,6 +23,9 @@
 		data-irq;
 		blksz-512;
 		keep-power-on;
+		/* 固件随 vendor 分区交付；ueventd 的固件搜索路径也是
+		 * /vendor/firmware。不写该属性时驱动回落到编译期默认路径。 */
+		unisoc,btwf-file-name = "/vendor/firmware/wcnmodem.bin";
 	};
 };
 

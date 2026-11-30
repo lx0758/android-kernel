@@ -131,19 +131,36 @@ CONFIG_MOTORCOMM_PHY=m
 # CONFIG_DWMAC_IPQ806X is not set
 # CONFIG_DWMAC_QCOM_ETHQOS is not set
 
-# Wireless（模拟 WiFi，无真实空口）
-# 板载 WiFi 模组的驱动尚未适配（当前没有可用的无线接口），本阶段用
-# mac80211_hwsim 提供虚拟射频；vendor HAL 由板级 BOARD_WLAN_DEVICE := emulator
-# 选中 goldfish 的 libwifi-hal-emu，通过 nl80211 操作这些虚拟接口
-# （见 vendor/6xyun/product/orangepi_3b/BoardConfig.mk）。
-# 三者都是 tristate，mixed build 下必须 "=m"（规则见文件头部），依赖链为
-# CFG80211 <- MAC80211 <- MAC80211_HWSIM（net/mac80211/Kconfig、
-# drivers/net/wireless/virtual/Kconfig），缺一不可。
-# mac80211_hwsim 默认 radios=2（drivers/net/wireless/virtual/mac80211_hwsim_main.c），
-# 加载即注册 wlan0（STA）与 wlan1（可作模拟 AP），默认启动流程因此不需要
-# mac80211_create_radios。
+# Wireless
+#
+# 板载组合芯片为 UNISOC UWE5622（CDW-20U5622，SDIO 接口，WiFi + 蓝牙共用）。
+# 驱动源码位于 drivers/net/wireless/uwe5622/（树外驱动 vendor 进内核树），
+# 三个产物：uwe5622_bsp_sdio.ko（SDIO 核）、sprdwl_ng.ko（WiFi）、
+# sprdbt_tty.ko（蓝牙 tty）。板级是 mixed build，规则见文件头部：
+#   * SPARD_WLAN_SUPPORT 是该目录的目录级门禁，已改成三态，必须 "=m"；
+#   * WLAN_UWE5622 / TTY_OVERY_SDIO 是模块，必须 "=m"；
+#   * RK_WIFI_DEVICE_UWE5622 / TTY_OVERY_SDIO_BT_VENDOR_INIT 是 bool，
+#     只用于选择模块内的源文件与编译宏，不产生独立对象，可以在板级置 y。
+# CONFIG_WCN_BSP_DRIVER_BUILDIN 必须保持未设置，否则 unisocwcn 会走 obj-y
+# 分支，mixed build 下模块直接消失。
+#
+# CONFIG_RFKILL 已在 gki_defconfig 中为 m；这里重复声明是为了让本板的模块
+# 依赖（sprdbt_tty 的 rfkill 注册）在板级配置里可见。
+CONFIG_SPARD_WLAN_SUPPORT=m
+CONFIG_WLAN_UWE5622=m
+CONFIG_TTY_OVERY_SDIO=m
+CONFIG_TTY_OVERY_SDIO_BT_VENDOR_INIT=y
+CONFIG_RK_WIFI_DEVICE_UWE5622=y
+CONFIG_RFKILL=m
+
+# cfg80211 / mac80211 是 UWE5622 WiFi 的依赖链，必须 "=m"
+# （net/wireless/Kconfig、net/mac80211/Kconfig）。
 CONFIG_CFG80211=m
 CONFIG_MAC80211=m
+
+# 模拟射频（mac80211_hwsim）仅保留为显式启用的诊断回退：
+# 模块本身照常构建，但默认不进入模块加载清单，也不打包 goldfish WiFi HAL
+# （见 BoardConfig.mk 的 ORANGEPI_WIFI_SIMULATED）。
 CONFIG_MAC80211_HWSIM=m
 
 # Sound
