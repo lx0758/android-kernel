@@ -21,6 +21,8 @@ struct rga_fmt {
 	u8 x_div;
 	u8 color_swap;
 	u8 hw_format;
+	/* packed 10bit YUV（NV15），只能作为源读取，不能作为目标写出。 */
+	u8 yuv10;
 };
 
 struct rga_frame {

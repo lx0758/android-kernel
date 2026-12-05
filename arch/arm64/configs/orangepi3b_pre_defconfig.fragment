@@ -192,6 +192,12 @@ CONFIG_VIDEO_ROCKCHIP_RGA=m
 # RKVENC (VEPU540) H.264 encoder.  The module is named rockchip-rkvenc.ko
 # (composite object), see drivers/media/platform/rockchip/rkvenc/Makefile.
 CONFIG_VIDEO_ROCKCHIP_RKVENC=m
+# VDPU346 (RK3566/RK3568) stateless H.264/HEVC decoder.  The module is named
+# rockchip-vdec.ko (composite object), see
+# drivers/media/platform/rockchip/rkvdec/Makefile.  It selects V4L2_H264 and
+# V4L2_VP9, which are tristate helpers and therefore also end up as modules
+# (v4l2-h264.ko, v4l2-vp9.ko) loaded before the decoder.
+CONFIG_VIDEO_ROCKCHIP_VDEC=m
 
 # Reboot / Power off
 # The RK809 PMIC provides the system power-off handler (rk8xx-core.c:

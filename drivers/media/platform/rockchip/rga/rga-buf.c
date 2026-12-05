@@ -26,8 +26,15 @@ static ssize_t fill_descriptors(struct rga_dma_desc *desc, size_t max_desc,
 	dma_addr_t addr;
 
 	for_each_sgtable_dma_page(sgt, &iter, 0) {
-		if (n_desc > max_desc)
-			return -EINVAL;
+		/*
+		 * Only the pages covered by the format are used by the hardware.
+		 * An imported dma-buf may be larger than the format requires: the
+		 * rkvdec capture buffers, for example, carry the colmv area (and
+		 * some slack) after the YUV planes. Stop once the descriptor table
+		 * is full instead of rejecting the whole buffer.
+		 */
+		if (n_desc == max_desc)
+			break;
 		addr = sg_page_iter_dma_address(&iter);
 		tmp->addr = lower_32_bits(addr);
 		tmp++;
@@ -97,12 +104,17 @@ static int rga_buf_init(struct vb2_buffer *vb)
 
 static int get_plane_offset(struct rga_frame *f, int plane)
 {
+	/*
+	 * 平面偏移必须按行字节数（stride）算，不能按像素宽度算：NV15 这类
+	 * packed 10bit 格式一行 4 个分量占 5 字节，stride != width。对 8bit
+	 * YUV 格式 stride == width，行为不变。
+	 */
 	if (plane == 0)
 		return 0;
 	if (plane == 1)
-		return f->width * f->height;
+		return f->stride * f->height;
 	if (plane == 2)
-		return f->width * f->height + (f->width * f->height / f->fmt->uv_factor);
+		return f->stride * f->height + (f->stride * f->height / f->fmt->uv_factor);
 
 	return -EINVAL;
 }
@@ -151,8 +163,18 @@ static int rga_buf_prepare(struct vb2_buffer *vb)
 		offsets[i] = get_plane_offset(f, i);
 
 	rbuf->offset.y_off = offsets[0];
-	rbuf->offset.u_off = offsets[1];
-	rbuf->offset.v_off = offsets[2];
+	if (f->fmt->fourcc == V4L2_PIX_FMT_YVU420 && info->mem_planes == 1) {
+		/*
+		 * V4L2 YVU420 stores the chroma planes in Cr, Cb order, i.e.
+		 * plane 1 is Cr and plane 2 is Cb. The hardware register model
+		 * names them u_off/v_off, so swap for this format.
+		 */
+		rbuf->offset.u_off = offsets[2];
+		rbuf->offset.v_off = offsets[1];
+	} else {
+		rbuf->offset.u_off = offsets[1];
+		rbuf->offset.v_off = offsets[2];
+	}
 
 	return 0;
 }

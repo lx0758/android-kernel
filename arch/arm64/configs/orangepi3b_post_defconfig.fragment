@@ -1,0 +1,15 @@
+# 板级 post-defconfig 片段。
+#
+# 注意 1：不要把这些选项放进 orangepi3b_pre_defconfig.fragment（pre_defconfig）。
+# pre 片段在 defconfig 之前合并，defconfig 里没有显式列出的符号会被
+# olddefconfig 重置成 Kconfig 默认值——实测 pre 片段里的
+# CONFIG_DMABUF_HEAPS_SYSTEM=m 在最终 .config 里也是 not set。
+#
+# 注意 2：本 target 是 GKI 混合构建，板级只负责模块；dma-buf heap 这类
+# 核心选项必须按模块方式加，和 system_heap 一样从 vendor_boot 加载。
+#
+# rkvdec 的 CAPTURE 队列是 vb2-dma-contig（vb2_dma_contig_plane_dma_addr），
+# 导入的 dmabuf 必须物理连续；普通 system heap / gralloc buffer 会被
+# "contiguous chunk is too small" 拒绝。Codec2 解码的 capture buffer 从
+# CMA heap 分配（/dev/dma_heap/default_cma_region）。
+CONFIG_DMABUF_HEAPS_CMA=m

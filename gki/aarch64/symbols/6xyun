@@ -1840,3 +1840,35 @@
   wake_up_process
   wakeup_source_register
   wakeup_source_unregister
+
+# required by rockchip-vdec.ko
+  __iowrite32_copy_full
+  devm_clk_bulk_get_all_enabled
+  devm_platform_ioremap_resource_byname
+  gen_pool_dma_zalloc_align
+  iommu_map
+  media_device_register_entity
+  of_gen_pool_get
+  v4l2_apply_frmsize_constraints
+  v4l2_ctrl_new_custom
+  v4l2_ctrl_request_complete
+  v4l2_ctrl_request_setup
+  v4l2_m2m_get_curr_priv
+  v4l2_m2m_ioctl_stateless_decoder_cmd
+  v4l2_m2m_ioctl_stateless_try_decoder_cmd
+  v4l2_m2m_request_queue
+  vb2_find_buffer
+  vb2_request_buffer_cnt
+  vb2_request_validate
+
+# required by v4l2-h264.ko
+  sort_r
+
+# required by cma_heap.ko
+# Codec2 解码的 capture buffer 从 CMA dma-buf heap 分配（rkvdec 走
+# vb2-dma-contig，导入的 dmabuf 必须物理连续）。
+  cma_alloc
+  cma_get_name
+  cma_release
+  dma_contiguous_default_area
+  vmf_insert_pfn
