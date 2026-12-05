@@ -6,6 +6,7 @@
 
 #include <linux/dma-buf.h>
 #include <linux/iommu.h>
+#include <linux/pagemap.h>
 #include <linux/vmalloc.h>
 
 #include <drm/drm.h>
@@ -78,8 +79,20 @@ static int rockchip_gem_iommu_unmap(struct rockchip_gem_object *rk_obj)
 static int rockchip_gem_get_pages(struct rockchip_gem_object *rk_obj)
 {
 	struct drm_device *drm = rk_obj->base.dev;
+	struct address_space *mapping = rk_obj->base.filp->f_mapping;
 	int ret, i;
 	struct scatterlist *s;
+
+	/*
+	 * RK356x 的 RGA2 内部 MMU 只能寻址 32 位物理地址，而板子可能带 4GB
+	 * 以上的内存。GEM buffer 若落在 4GB 以上，导入 RGA 时只能靠 swiotlb
+	 * 弹跳，写方向的内容回拷缺失，表现为“硬件跑完但目标一个字节没变”。
+	 *
+	 * 这里把 GEM 的 shmem mapping 限制到 ZONE_DMA32，使它对应的所有页都
+	 * 在 4GB 以下。这是 drm_gem_get_pages() 明确支持的用法（见其对
+	 * mapping_gfp_mask() 的说明和 __GFP_DMA32 的 BUG_ON 检查）。
+	 */
+	mapping_set_gfp_mask(mapping, mapping_gfp_mask(mapping) | __GFP_DMA32);
 
 	rk_obj->pages = drm_gem_get_pages(&rk_obj->base);
 	if (IS_ERR(rk_obj->pages))

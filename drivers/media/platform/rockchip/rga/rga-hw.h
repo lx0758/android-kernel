@@ -124,10 +124,14 @@
 #define RGA_SRC_HSCL_MODE_NO 0
 #define RGA_SRC_HSCL_MODE_DOWN 1
 #define RGA_SRC_HSCL_MODE_UP 2
+/* 未公开：以 1:1（因子为 0）走 scaler 取数。10bit 源必须这样走，
+ * 否则直通路径会错位访问每两个 128 像素块中的后一块。 */
+#define RGA_SRC_HSCL_MODE_BYPASS 3
 
 #define RGA_SRC_VSCL_MODE_NO 0
 #define RGA_SRC_VSCL_MODE_DOWN 1
 #define RGA_SRC_VSCL_MODE_UP 2
+#define RGA_SRC_VSCL_MODE_BYPASS 3
 
 #define RGA_SRC_TRANS_ENABLE_R 1
 #define RGA_SRC_TRANS_ENABLE_G 2
@@ -214,8 +218,12 @@ union rga_src_info {
 		/* [23:25] */
 		unsigned int dither_up_en:1;
 		unsigned int bic_coe_sel:2;
-		/* [26:31] */
-		unsigned int reserved:6;
+		/* [26:28] */
+		unsigned int vsp_mode:1;
+		unsigned int yuv10_e:1;
+		unsigned int yuv10_round_e:1;
+		/* [29:31] */
+		unsigned int reserved:3;
 	} data;
 };
 

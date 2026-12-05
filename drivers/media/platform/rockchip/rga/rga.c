@@ -294,6 +294,20 @@ static struct rga_fmt formats[] = {
 		.x_div = 1,
 	},
 	{
+		/*
+		 * packed 10bit YUV420SP（NV15），仅作为源：硬件不支持 10bit 输出，
+		 * 由 10bit unpack + 舍入得到 8bit 目标。
+		 */
+		.fourcc = V4L2_PIX_FMT_NV15,
+		.color_swap = RGA_COLOR_NONE_SWAP,
+		.hw_format = RGA_COLOR_FMT_YUV420SP,
+		.depth = 15,
+		.uv_factor = 4,
+		.y_div = 2,
+		.x_div = 1,
+		.yuv10 = 1,
+	},
+	{
 		.fourcc = V4L2_PIX_FMT_NV16,
 		.color_swap = RGA_COLOR_NONE_SWAP,
 		.hw_format = RGA_COLOR_FMT_YUV422SP,
@@ -448,15 +462,23 @@ vidioc_querycap(struct file *file, void *priv, struct v4l2_capability *cap)
 
 static int vidioc_enum_fmt(struct file *file, void *priv, struct v4l2_fmtdesc *f)
 {
-	struct rga_fmt *fmt;
+	unsigned int index = 0;
+	unsigned int i;
 
-	if (f->index >= NUM_FORMATS)
-		return -EINVAL;
+	for (i = 0; i < NUM_FORMATS; i++) {
+		/* NV15 只能作为源读取，不能出现在 CAPTURE 队列的格式列表里。 */
+		if (formats[i].yuv10 && V4L2_TYPE_IS_CAPTURE(f->type))
+			continue;
 
-	fmt = &formats[f->index];
-	f->pixelformat = fmt->fourcc;
+		if (index == f->index) {
+			f->pixelformat = formats[i].fourcc;
+			return 0;
+		}
 
-	return 0;
+		index++;
+	}
+
+	return -EINVAL;
 }
 
 static int vidioc_g_fmt(struct file *file, void *priv, struct v4l2_format *f)
@@ -488,6 +510,10 @@ static int vidioc_try_fmt(struct file *file, void *priv, struct v4l2_format *f)
 
 	fmt = rga_fmt_find(pix_fmt->pixelformat);
 	if (!fmt)
+		fmt = &formats[0];
+
+	/* NV15 只能作为源读取；CAPTURE 队列请求 NV15 时退回默认 8bit 格式。 */
+	if (fmt->yuv10 && V4L2_TYPE_IS_CAPTURE(f->type))
 		fmt = &formats[0];
 
 	pix_fmt->width = clamp(pix_fmt->width,

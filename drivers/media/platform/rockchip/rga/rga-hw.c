@@ -185,6 +185,15 @@ static void rga_cmd_set_trans_info(struct rga_ctx *ctx)
 	dst_info.data.swap = ctx->out.fmt->color_swap;
 
 	/*
+	 * packed 10bit YUV 源（NV15）：打开硬件的 10bit unpack，目标固定是
+	 * 8bit，所以同时打开丢弃低 2 位时的舍入。
+	 */
+	if (ctx->in.fmt->yuv10) {
+		src_info.data.yuv10_e = 1;
+		src_info.data.yuv10_round_e = 1;
+	}
+
+	/*
 	 * CSC mode must only be set when the colorspace families differ between
 	 * input and output. It must remain unset (zeroed) if both are the same.
 	 */
@@ -280,6 +289,18 @@ static void rga_cmd_set_trans_info(struct rga_ctx *ctx)
 		src_info.data.vscl_mode = RGA_SRC_VSCL_MODE_UP;
 		y_factor.data.up_scale_factor =
 			rga_get_scaling(src_h - 1, scale_dst_h - 1);
+	}
+
+	/*
+	 * 10bit 直通取数路径会错位访问每两个 128 像素块中的后一块（它按 8bit
+	 * 的块大小步进）；无缩放/旋转/镜像时改走 scaler 1:1（因子为 0）绕开，
+	 * 与厂商驱动的做法一致。
+	 */
+	if (ctx->in.fmt->yuv10 && !ctx->rotate && !ctx->hflip && !ctx->vflip) {
+		if (src_info.data.hscl_mode == RGA_SRC_HSCL_MODE_NO)
+			src_info.data.hscl_mode = RGA_SRC_HSCL_MODE_BYPASS;
+		if (src_info.data.vscl_mode == RGA_SRC_VSCL_MODE_NO)
+			src_info.data.vscl_mode = RGA_SRC_VSCL_MODE_BYPASS;
 	}
 
 	/*
