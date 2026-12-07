@@ -107,6 +107,8 @@ struct rkvenc_frame {
 	enum rkvenc_codec codec;
 	bool intra;
 	bool referenced;
+	/* VEPU540 (RK3566/RK3568) needs its own CIME/MERAM programming. */
+	bool vepu540;
 	struct rkvenc_src src;
 	struct rkvenc_bs bs;
 	struct rkvenc_slot recon;

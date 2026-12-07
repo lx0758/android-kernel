@@ -14,6 +14,7 @@ static void hevc_me_build(const struct rkvenc_frame *f, struct rkvenc_img *img)
 	u32 w = ALIGN(f->src.width, 8), h = ALIGN(f->src.height, 8);
 	u32 wc = DIV_ROUND_UP(w, 64);
 	u32 sx, sy, srch_h, srch_v, rama_h, s, m, l2map;
+	u32 linebuf_w = 0;
 
 	sx = w >= 384 + 60 ? 384 : 2 * (min(384U, w) / 4);
 	sy = h >= 256 + 60 ? 256 : 2 * (min(256U, h) / 4);
@@ -31,9 +32,34 @@ static void hevc_me_build(const struct rkvenc_frame *f, struct rkvenc_img *img)
 		      FIELD_PREP(RKVENC_ME_CNST_PMV_MDST_V, 5) |
 		      FIELD_PREP(RKVENC_ME_CNST_PMV_NUM, 2));
 
-	rama_h = w > 2688 ? 12 : w > 2048 ? 16 : 20;
 	s = 2 * ((srch_h + 4) / 4) + 1;
-	m = min(2 * ((srch_v + 3) / 4) + 1, rama_h / 4);
+	if (f->vepu540) {
+		/*
+		 * VEPU540 (RK3566/RK3568) sizes the CIME line buffer from the
+		 * picture width and derives how many line-buffer rows fit in
+		 * the ME RAM. Leaving linebuf_w at zero or using the VEPU541
+		 * rama_h formula makes 4K pictures overrun the ME RAM: the
+		 * hardware keeps the first CTU rows and returns zeros for the
+		 * rest. Mirrors MPP vepu540_h265_set_me_ram().
+		 */
+		u32 w_temp = 1296, h_temp = 4;
+
+		linebuf_w = ALIGN(w, 64) / 64;
+		while (w_temp > ((h_temp - 4) * linebuf_w * 4 +
+				 (24 - h_temp) * 4 * 7) && h_temp < 17)
+			h_temp += 4;
+		if (w_temp < ((h_temp - 4) * linebuf_w * 4 +
+			      (24 - h_temp) * 4 * 7))
+			h_temp -= 4;
+		rama_h = h_temp;
+
+		m = 2 * ((srch_v + 3) / 4) + 1;
+		if (rama_h / 4 < m)
+			m = rama_h / 4;
+	} else {
+		rama_h = w > 2688 ? 12 : w > 2048 ? 16 : 20;
+		m = min(2 * ((srch_v + 3) / 4) + 1, rama_h / 4);
+	}
 	if (wc * 64 <= 512)
 		l2map = 0;
 	else if (wc * 64 <= 1024)
@@ -46,7 +72,8 @@ static void hevc_me_build(const struct rkvenc_frame *f, struct rkvenc_img *img)
 		      FIELD_PREP(RKVENC_ME_RAM_CME_RAMA_MAX,
 				 wc * (m - 1) + (wc >= s ? s : 2 * wc)) |
 		      FIELD_PREP(RKVENC_ME_RAM_CME_RAMA_H, rama_h) |
-		      FIELD_PREP(RKVENC_ME_RAM_CACH_L2_MAP, l2map));
+		      FIELD_PREP(RKVENC_ME_RAM_CACH_L2_MAP, l2map) |
+		      FIELD_PREP(RKVENC_ME_RAM_CME_LINEBUF_W, linebuf_w));
 }
 
 static void hevc_syntax_build(const struct rkvenc_frame *f,
@@ -180,4 +207,20 @@ void rkvenc_vepu541_hevc_build(const struct rkvenc_frame *f,
 	hevc_me_build(f, img);
 	hevc_syntax_build(f, img);
 	hevc_l2_build(img);
+
+	/*
+	 * VEPU540 的 slice/line buffer 一行最多 1920 像素；更宽的图片必须按
+	 * CTU 行切 slice，否则硬件只处理每个 slice 的起始行。MPP 对 H.264
+	 * 的 vepu540 路径在 width > 1920 时也做同样的强制切分。
+	 */
+	if (f->vepu540 && f->src.width > 1920) {
+		u32 row_blocks = DIV_ROUND_UP(f->src.width, 64);
+
+		rkvenc_img_l1(img, RKVENC_SLI_SPLT,
+			      RKVENC_SLI_SPLT_EN | RKVENC_SLI_SPLT_MODE |
+			      FIELD_PREP(RKVENC_SLI_SPLT_MAX_NUM, 500) |
+			      RKVENC_SLI_SPLT_FLSH |
+			      FIELD_PREP(RKVENC_SLI_SPLT_CNUM, row_blocks - 1));
+		rkvenc_img_l1(img, RKVENC_SLI_BYTE, 0);
+	}
 }
