@@ -196,7 +196,25 @@ void rkvenc_vepu541_h264_build(const struct rkvenc_frame *f,
 	rkvenc_img_l1(img, RKVENC_ENC_PIC, pic);
 
 	rkvenc_img_l1(img, RKVENC_DTRNS_CFG, RKVENC_DTRNS_CFG_DSPR_OTSD);
-	rkvenc_img_l1(img, RKVENC_SLI_CRS, RKVENC_SLI_CRS_EN);
+
+	if (f->vepu540 && f->src.width > 1920) {
+		/*
+		 * VEPU540 的 slice/line buffer 一行最多 1920 像素；更宽的
+		 * H.264 图片必须按宏块行切 slice，MPP 的 vepu540 路径同样
+		 * 在 width > 1920 时强制切分，并关闭 sli_crs。
+		 */
+		u32 mb_w = ALIGN(f->src.width, 16) / 16;
+
+		rkvenc_img_l1(img, RKVENC_SLI_CRS, 0);
+		rkvenc_img_l1(img, RKVENC_SLI_SPLT,
+			      RKVENC_SLI_SPLT_EN | RKVENC_SLI_SPLT_MODE |
+			      FIELD_PREP(RKVENC_SLI_SPLT_MAX_NUM, 500) |
+			      RKVENC_SLI_SPLT_FLSH |
+			      FIELD_PREP(RKVENC_SLI_SPLT_CNUM, mb_w - 1));
+		rkvenc_img_l1(img, RKVENC_SLI_BYTE, 0);
+	} else {
+		rkvenc_img_l1(img, RKVENC_SLI_CRS, RKVENC_SLI_CRS_EN);
+	}
 
 	rkvenc_img_l1(img, RKVENC_KLUT_OFST, f->intra ? 0 : 3);
 	for (i = 0; i < RKVENC_KLUT_WORDS; i++)

@@ -496,6 +496,7 @@ static void rkvenc_device_run(void *priv)
 	ctx->cur_prepend = hdr_len;
 
 	f.codec = ctx->codec;
+	f.vepu540 = ctx->dev->variant->vepu540;
 	f.intra = idr;
 	f.referenced = true;
 	f.src.width = ctx->width;
