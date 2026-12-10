@@ -28,6 +28,11 @@ struct rkvenc_src {
 	bool rgb;
 	/* Android RGBA_8888 与 VEPU 的 BGRA8888 相差一次 R/B 交换。 */
 	bool rbuv_swap;
+	/* AFBC 输入：色度与亮度都在同一块压缩缓冲里，plane[1] 不再使用
+	 * 线性偏移；stride 为 AFBC header stride。 */
+	bool afbc;
+	/* AFBC_V1（ISP）：ADR_SRC1 由驱动显式指向 body 基址。 */
+	bool afbc_v1;
 };
 
 struct rkvenc_bs {

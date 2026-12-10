@@ -112,6 +112,29 @@ static void rkvdec_fill_decoded_pixfmt(struct rkvdec_ctx *ctx,
 {
 	const struct rkvdec_variant *variant = ctx->dev->variant;
 
+	if (rkvdec_fourcc_is_afbc(pix_mp->pixelformat)) {
+		struct rkvdec_afbc_layout layout;
+		u32 coded_fourcc = ctx->coded_fmt_desc ? ctx->coded_fmt_desc->fourcc : 0;
+		u32 colmv = variant->ops->colmv_size(pix_mp->width, pix_mp->height);
+
+		rkvdec_afbc_calc_layout(pix_mp->pixelformat, pix_mp->width,
+					pix_mp->height,
+					rkvdec_afbc_extra_lines(coded_fourcc), &layout);
+
+		/*
+		 * colmv 仍然附加在 AFBC body 之后：硬件在 inter 预测时把
+		 * 运动矢量写到 dst_addr + colmv_offset，显示/GPU 只消费
+		 * header + body 这一段。
+		 */
+		ctx->colmv_offset = layout.payload_offset + layout.body_size;
+
+		pix_mp->num_planes = 1;
+		pix_mp->plane_fmt[0].bytesperline = layout.hdr_stride;
+		pix_mp->plane_fmt[0].sizeimage = ctx->colmv_offset + colmv;
+		pix_mp->plane_fmt[0].reserved[0] = 0;
+		return;
+	}
+
 	v4l2_fill_pixfmt_mp(pix_mp, pix_mp->pixelformat, pix_mp->width, pix_mp->height);
 
 	ctx->colmv_offset = pix_mp->plane_fmt[0].sizeimage;
@@ -485,6 +508,57 @@ static const struct rkvdec_decoded_fmt_desc rkvdec_h264_decoded_fmts[] = {
 	},
 };
 
+/*
+ * VDPU346（RK3566/68）在 NV12/NV15 之外还支持 AFBC 输出。列表顺序决定
+ * `enum_decoded_fmt(..., 0, image_fmt)` 的默认值，所以 NV12/NV15 必须在前，
+ * AFBC 只在用户态显式选择时启用。
+ */
+static const struct rkvdec_decoded_fmt_desc vdpu346_hevc_decoded_fmts[] = {
+	{
+		.fourcc = V4L2_PIX_FMT_NV12,
+		.image_fmt = RKVDEC_IMG_FMT_420_8BIT,
+	},
+	{
+		.fourcc = V4L2_PIX_FMT_NV15,
+		.image_fmt = RKVDEC_IMG_FMT_420_10BIT,
+	},
+	{
+		.fourcc = RKVDEC_PIX_FMT_YU08,
+		.image_fmt = RKVDEC_IMG_FMT_420_8BIT,
+	},
+	{
+		.fourcc = RKVDEC_PIX_FMT_YU10,
+		.image_fmt = RKVDEC_IMG_FMT_420_10BIT,
+	},
+};
+
+static const struct rkvdec_decoded_fmt_desc vdpu346_h264_decoded_fmts[] = {
+	{
+		.fourcc = V4L2_PIX_FMT_NV12,
+		.image_fmt = RKVDEC_IMG_FMT_420_8BIT,
+	},
+	{
+		.fourcc = V4L2_PIX_FMT_NV15,
+		.image_fmt = RKVDEC_IMG_FMT_420_10BIT,
+	},
+	{
+		.fourcc = V4L2_PIX_FMT_NV16,
+		.image_fmt = RKVDEC_IMG_FMT_422_8BIT,
+	},
+	{
+		.fourcc = V4L2_PIX_FMT_NV20,
+		.image_fmt = RKVDEC_IMG_FMT_422_10BIT,
+	},
+	{
+		.fourcc = RKVDEC_PIX_FMT_YU08,
+		.image_fmt = RKVDEC_IMG_FMT_420_8BIT,
+	},
+	{
+		.fourcc = RKVDEC_PIX_FMT_YU10,
+		.image_fmt = RKVDEC_IMG_FMT_420_10BIT,
+	},
+};
+
 static const struct rkvdec_ctrl_desc rkvdec_vp9_ctrl_descs[] = {
 	{
 		.cfg.id = V4L2_CID_STATELESS_VP9_FRAME,
@@ -592,8 +666,8 @@ static const struct rkvdec_coded_fmt_desc vdpu346_coded_fmts[] = {
 		},
 		.ctrls = &vdpu346_hevc_ctrls,
 		.ops = &rkvdec_vdpu381_hevc_fmt_ops,
-		.num_decoded_fmts = ARRAY_SIZE(rkvdec_hevc_decoded_fmts),
-		.decoded_fmts = rkvdec_hevc_decoded_fmts,
+		.num_decoded_fmts = ARRAY_SIZE(vdpu346_hevc_decoded_fmts),
+		.decoded_fmts = vdpu346_hevc_decoded_fmts,
 		.subsystem_flags = VB2_V4L2_FL_SUPPORTS_M2M_HOLD_CAPTURE_BUF,
 	},
 	{
@@ -608,8 +682,8 @@ static const struct rkvdec_coded_fmt_desc vdpu346_coded_fmts[] = {
 		},
 		.ctrls = &rkvdec_h264_ctrls,
 		.ops = &rkvdec_vdpu381_h264_fmt_ops,
-		.num_decoded_fmts = ARRAY_SIZE(rkvdec_h264_decoded_fmts),
-		.decoded_fmts = rkvdec_h264_decoded_fmts,
+		.num_decoded_fmts = ARRAY_SIZE(vdpu346_h264_decoded_fmts),
+		.decoded_fmts = vdpu346_h264_decoded_fmts,
 		.subsystem_flags = VB2_V4L2_FL_SUPPORTS_M2M_HOLD_CAPTURE_BUF,
 	},
 };

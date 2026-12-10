@@ -38,16 +38,36 @@ static inline struct rkvenc_ctx *fh_to_rkvenc_ctx(void *priv)
 /* Format tables                                                            */
 /* ----------------------------------------------------------------------- */
 
+/*
+ * AFBC 输入 fourcc：
+ *   YU08 = 解码器输出的 AFBC_V2 YUV420 8bit（header 内含 body 偏移）；
+ *   YV08 = ISP/相机输出的 AFBC_V1 YUV420 8bit。
+ * V1 的 header 不带 body 偏移，必须显式给 ADR_SRC1。
+ * 4:2:2 输入暂不开放：HEVC/H.264 的 SPS 仍固定 4:2:0，需要单独补。
+ */
+#define V4L2_PIX_FMT_YUV420_8BIT_AFBC		v4l2_fourcc('Y', 'U', '0', '8')
+#define V4L2_PIX_FMT_YUV420_8BIT_AFBC_V1	v4l2_fourcc('Y', 'V', '0', '8')
+/*
+ * RGB AFBC（ABGR8888）：VEPU541 对此仅支持 Rockchip 私有的 V2 规格。
+ * 本项目 GPU（Panfrost/Mesa）只输出标准 ARM AFBC，无法生成 V2 输入缓冲。
+ * 因此驱动识别该格式但拒绝：s_fmt 返回 -EINVAL，try_fmt 回退 ABGR32。
+ */
+#define V4L2_PIX_FMT_ABGR8888_AFBC		v4l2_fourcc('A', 'B', '0', '8')
+
 struct rkvenc_fmt {
 	u32 fourcc;
 	u8 num_planes;
 };
 
-/* OUTPUT (raw) formats: NV12/NV12M，或交给硬件 CSC 的 RGBA。 */
+/* OUTPUT (raw) formats: NV12/NV12M、AFBC（V1/V2）、RGBA。 */
 static const struct rkvenc_fmt rkvenc_output_fmts[] = {
 	{ V4L2_PIX_FMT_ABGR32, 1 },
 	{ V4L2_PIX_FMT_NV12, 1 },
 	{ V4L2_PIX_FMT_NV12M, 2 },
+	{ V4L2_PIX_FMT_YUV420_8BIT_AFBC, 1 },
+	{ V4L2_PIX_FMT_YUV420_8BIT_AFBC_V1, 1 },
+	/* VEPU541 的 RGB AFBC 仅支持私有 V2；本项目 GPU 无法生成，识别后拒绝。 */
+	{ V4L2_PIX_FMT_ABGR8888_AFBC, 1 },
 };
 
 /* CAPTURE (coded) formats. */
@@ -70,6 +90,51 @@ rkvenc_find_fmt(const struct rkvenc_fmt *fmts, unsigned int n, u32 fourcc)
 static bool rkvenc_is_h264(u32 fourcc)
 {
 	return fourcc == V4L2_PIX_FMT_H264;
+}
+
+static bool rkvenc_is_afbc(u32 fourcc)
+{
+	return fourcc == V4L2_PIX_FMT_YUV420_8BIT_AFBC ||
+	       fourcc == V4L2_PIX_FMT_YUV420_8BIT_AFBC_V1;
+}
+
+static bool rkvenc_afbc_is_v1(u32 fourcc)
+{
+	return fourcc == V4L2_PIX_FMT_YUV420_8BIT_AFBC_V1;
+}
+
+/* V1（ISP）用 16B 对齐的 header stride；V2（解码器）用 64B。 */
+static u32 rkvenc_afbc_hdr_stride(u32 width, u32 fourcc)
+{
+	return ALIGN(width, rkvenc_afbc_is_v1(fourcc) ? 16 : 64);
+}
+
+/*
+ * AFBC body 偏移：
+ *   V1：ALIGN(hdr_stride * ALIGN(height,16) / 16, 4K)，无额外行；
+ *   V2：ALIGN(hdr_stride * (ALIGN(height,16) + 64) / 16, 4K)（解码器 extra）。
+ */
+static u32 rkvenc_afbc_payload_offset(u32 width, u32 height, u32 fourcc)
+{
+	u32 hdr_stride = rkvenc_afbc_hdr_stride(width, fourcc);
+	u32 aligned_h = ALIGN(height, 16);
+
+	if (rkvenc_afbc_is_v1(fourcc))
+		return ALIGN((u64)hdr_stride * aligned_h / 16, 4096);
+	return ALIGN((u64)hdr_stride * (aligned_h + 64) / 16, 4096);
+}
+
+static u32 rkvenc_afbc_plane_size(u32 width, u32 height, u32 fourcc)
+{
+	u32 aligned_h = ALIGN(height, 16);
+	u32 n_blocks = ALIGN(width, 16) * aligned_h / 256;
+	u32 body = n_blocks * ALIGN(12 * 256 / 8, 128);
+	u32 size = rkvenc_afbc_payload_offset(width, height, fourcc) + body;
+
+	/* V2 解码器缓冲尾部还有 colmv；V1/ISP 没有。 */
+	if (!rkvenc_afbc_is_v1(fourcc))
+		size += 128 * DIV_ROUND_UP(width, 16) * DIV_ROUND_UP(height, 16);
+	return size;
 }
 
 /* ----------------------------------------------------------------------- */
@@ -225,6 +290,10 @@ static u32 rkvenc_output_plane_size(struct rkvenc_ctx *ctx, unsigned int plane)
 {
 	u32 bpl = ctx->bytesperline;
 	u32 h = ctx->height;
+
+	/* AFBC 是单块压缩缓冲：header/payload/colmv 都在 plane 0。 */
+	if (rkvenc_is_afbc(ctx->src_fourcc))
+		return rkvenc_afbc_plane_size(ctx->width, ctx->height, ctx->src_fourcc);
 
 	/* RGBA_8888 是单平面 4 字节/像素，色度由硬件 CSC 生成。 */
 	if (ctx->src_fourcc == V4L2_PIX_FMT_ABGR32)
@@ -505,12 +574,28 @@ static void rkvenc_device_run(void *priv)
 	f.src.stride[1] = ctx->bytesperline;
 	f.src.rgb = ctx->src_fourcc == V4L2_PIX_FMT_ABGR32;
 	f.src.rbuv_swap = f.src.rgb;
+	f.src.afbc = ctx->src_afbc;
+	f.src.afbc_v1 = ctx->src_afbc_v1;
 	f.src.plane[0] = lower_32_bits(
 		vb2_dma_contig_plane_dma_addr(&src->vb2_buf, 0));
 	if (f.src.rgb) {
 		/* RGB 单平面：色度由硬件 CSC 生成，不使用 ADR_SRC1/2。 */
 		f.src.plane[1] = 0;
 		f.src.plane[2] = 0;
+	} else if (f.src.afbc) {
+		/*
+		 * AFBC 输入：ADR_SRC0 是 header 基址。
+		 *   V2（解码器）：header 内含 body 偏移，ADR_SRC1 也用 header
+		 *     基址（叠加 payload_offset 会整屏块状噪声）；
+		 *   V1（ISP）：header 不含 body 偏移，ADR_SRC1 必须是
+		 *     header + payload_offset。
+		 * ADR_SRC2 对 AFBC 无意义。
+		 */
+		f.src.plane[1] = f.src.plane[0];
+		if (ctx->src_afbc_v1)
+			f.src.plane[1] += rkvenc_afbc_payload_offset(
+				ctx->width, ctx->height, ctx->src_fourcc);
+		f.src.plane[2] = f.src.plane[0];
 	} else if (ctx->src_num_planes == 1) {
 		f.src.plane[1] = f.src.plane[0] + ctx->bytesperline * ctx->height;
 	} else {
@@ -811,6 +896,14 @@ static void rkvenc_try_fmt_vid_out(struct rkvenc_ctx *ctx, struct v4l2_format *f
 	const struct rkvenc_fmt *fmt;
 	u32 bpl;
 
+	/* VEPU541 的 RGB AFBC 仅支持私有 V2；本项目 GPU 只输出标准 ARM AFBC，
+	 * 无法生成 V2。try_fmt 不能失败，这里回退线性 ABGR32，拒绝在 s_fmt。 */
+	if (pix->pixelformat == V4L2_PIX_FMT_ABGR8888_AFBC) {
+		dev_warn_ratelimited(ctx->dev->dev,
+				     "RGB AFBC (AB08) is not supported, fall back to ABGR32\n");
+		pix->pixelformat = V4L2_PIX_FMT_ABGR32;
+	}
+
 	fmt = rkvenc_find_fmt(rkvenc_output_fmts,
 			      ARRAY_SIZE(rkvenc_output_fmts),
 			      pix->pixelformat);
@@ -831,6 +924,18 @@ static void rkvenc_try_fmt_vid_out(struct rkvenc_ctx *ctx, struct v4l2_format *f
 			bpl = pix->width * 4;
 		pix->plane_fmt[0].bytesperline = bpl;
 		pix->plane_fmt[0].sizeimage = bpl * pix->height;
+		return;
+	}
+
+	if (rkvenc_is_afbc(fmt->fourcc)) {
+		/*
+		 * AFBC 的 bytesperline 是 header stride（编码器 SRC_STRD0
+		 * 直接使用），不是线性等效 pitch；由驱动给定，忽略用户值。
+		 */
+		pix->plane_fmt[0].bytesperline =
+			rkvenc_afbc_hdr_stride(pix->width, fmt->fourcc);
+		pix->plane_fmt[0].sizeimage =
+			rkvenc_afbc_plane_size(pix->width, pix->height, fmt->fourcc);
 		return;
 	}
 
@@ -904,9 +1009,23 @@ static int rkvenc_s_fmt_vid_out(struct file *file, void *priv,
 	if (vb2_is_busy(vq))
 		return -EBUSY;
 
+	/*
+	 * VEPU541 的 RGB AFBC 仅支持 Rockchip 私有 V2 规格（payload offset
+	 * 在 header 首地址前 32 位）。本项目 GPU（Panfrost/Mesa）只输出标准
+	 * ARM AFBC，无法生成 V2 输入缓冲；接受它会让硬件 encode 超时。
+	 * 因此直接拒绝，回退线性 RGBA（硬件 CSC）。
+	 */
+	if (f->fmt.pix_mp.pixelformat == V4L2_PIX_FMT_ABGR8888_AFBC) {
+		dev_err(ctx->dev->dev,
+			"RGB AFBC (AB08) is not supported: VEPU541 only accepts Rockchip private AFBC_V2, but Panfrost/Mesa produces standard ARM AFBC; use linear RGBA (ABGR32)\n");
+		return -EINVAL;
+	}
+
 	rkvenc_try_fmt_vid_out(ctx, f);
 	ctx->src_fourcc = f->fmt.pix_mp.pixelformat;
 	ctx->src_num_planes = f->fmt.pix_mp.num_planes;
+	ctx->src_afbc = rkvenc_is_afbc(ctx->src_fourcc);
+	ctx->src_afbc_v1 = rkvenc_afbc_is_v1(ctx->src_fourcc);
 	ctx->width = f->fmt.pix_mp.width;
 	ctx->height = f->fmt.pix_mp.height;
 	ctx->bytesperline = f->fmt.pix_mp.plane_fmt[0].bytesperline;

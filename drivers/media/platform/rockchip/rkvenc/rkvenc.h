@@ -208,6 +208,10 @@ struct rkvenc_ctx {
 
 	/* OUTPUT (raw) format details. */
 	u32 src_num_planes;
+	/* AFBC 输入：plane[0] 指向 AFBC header，bytesperline 为 header stride。 */
+	bool src_afbc;
+	/* AFBC_V1（ISP/相机）：ADR_SRC1 需要显式给 body 偏移。 */
+	bool src_afbc_v1;
 
 	/* JOINED_WITH_1ST_FRAME header bookkeeping: once the first IDR
 	 * has prepended its parameter sets, no later IDR in this stream

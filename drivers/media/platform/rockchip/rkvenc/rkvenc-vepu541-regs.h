@@ -55,6 +55,8 @@
 
 #define RKVENC_DTRNS_MAP			0x03c
 #define   RKVENC_DTRNS_MAP_BSW_BUS_EDIN		GENMASK(14, 12)
+/* AFBC 源加载 burst size：0 = 32B，1 = 64B（MPP 固定置 1）。 */
+#define   RKVENC_DTRNS_MAP_AFBC_BSIZE		BIT(27)
 
 #define RKVENC_DTRNS_CFG			0x040
 #define   RKVENC_DTRNS_CFG_DSPR_OTSD		BIT(7)
@@ -85,6 +87,8 @@
 #define   RKVENC_CSC_OFST_Y			GENMASK(20, 16)
 
 #define RKVENC_SRC_PROC				0x058
+/* AFBC 输入使能（TRM：SRC_PROC bit30，与 MPP afbcd_en 一致）。 */
+#define   RKVENC_SRC_PROC_AFBCD_EN		BIT(30)
 #define   RKVENC_SRC_PROC_TXA_EN		BIT(29)
 
 /*

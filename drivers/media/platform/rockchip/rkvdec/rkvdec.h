@@ -15,6 +15,7 @@
 #include <linux/videodev2.h>
 #include <linux/wait.h>
 #include <linux/clk.h>
+#include <linux/sizes.h>
 
 #include <media/v4l2-ctrls.h>
 #include <media/v4l2-device.h>
@@ -24,6 +25,57 @@
 #include <media/videobuf2-dma-contig.h>
 
 #define RKVDEC_QUIRK_DISABLE_QOS	BIT(0)
+
+/*
+ * 解码输出的 AFBC YUV fourcc，与 DRM_FORMAT_YUV420_8BIT/10BIT 同名。
+ * VOP2 的 Cluster 平面可直接扫描，GPU 也能作为 YUV AFBC 纹理采样。
+ * 用户在 CAPTURE 队列显式选择时驱动才打开 AFBC 输出；默认仍是 NV12/NV15。
+ */
+#define RKVDEC_PIX_FMT_YU08		v4l2_fourcc('Y', 'U', '0', '8')
+#define RKVDEC_PIX_FMT_YU10		v4l2_fourcc('Y', 'U', '1', '0')
+
+/*
+ * AFBC 输出布局（与 Rockchip MPP 的 vdpu_afbc_align_calc()/get_afbc_min_size()
+ * 一致）：
+ *   header stride = ALIGN(width, 64)
+ *   payload 偏移  = ALIGN(hdr_stride * (ALIGN(height,16) + extra) / 16, 4K)
+ *   body          = 每 16x16 超级块 ALIGN(bpp*256/8, 128) 字节
+ * 其中 extra 由编码格式决定（H.264 16 行、HEVC 64 行）。
+ */
+struct rkvdec_afbc_layout {
+	u32 hdr_stride;
+	u32 payload_offset;
+	u32 body_size;
+};
+
+static inline bool rkvdec_fourcc_is_afbc(u32 fourcc)
+{
+	return fourcc == RKVDEC_PIX_FMT_YU08 || fourcc == RKVDEC_PIX_FMT_YU10;
+}
+
+static inline u32 rkvdec_afbc_extra_lines(u32 coded_fourcc)
+{
+	switch (coded_fourcc) {
+	case V4L2_PIX_FMT_HEVC:
+	case V4L2_PIX_FMT_HEVC_SLICE:
+		return 64;
+	default:
+		return 16;
+	}
+}
+
+static inline void rkvdec_afbc_calc_layout(u32 fourcc, u32 width, u32 height,
+				      u32 extra_lines, struct rkvdec_afbc_layout *layout)
+{
+	u32 w = ALIGN(width, 16);
+	u32 h = ALIGN(height, 16);
+	u32 n_blocks = w * h / 256;
+	u32 bpp = fourcc == RKVDEC_PIX_FMT_YU10 ? 15 : 12;
+
+	layout->hdr_stride = ALIGN(width, 64);
+	layout->payload_offset = ALIGN((u64)layout->hdr_stride * (h + extra_lines) / 16, SZ_4K);
+	layout->body_size = n_blocks * ALIGN(bpp * 256 / 8, 128);
+}
 
 #define RKVDEC_1080P_PIXELS		(1920 * 1088)
 #define RKVDEC_4K_PIXELS		(4096 * 2304)
