@@ -123,7 +123,9 @@ static void rkvenc_buffers_build(const struct rkvenc_frame *f,
 		src_fmt |= RKVENC_SRC_FMT_RBUV_SWAP;
 
 	rkvenc_img_l1(img, RKVENC_SRC_FMT, src_fmt);
-	rkvenc_img_l1(img, RKVENC_SRC_PROC, RKVENC_SRC_PROC_TXA_EN);
+	rkvenc_img_l1(img, RKVENC_SRC_PROC,
+		      RKVENC_SRC_PROC_TXA_EN |
+		      (src->afbc ? RKVENC_SRC_PROC_AFBCD_EN : 0));
 	rkvenc_img_l1(img, RKVENC_SRC_STRID,
 		      FIELD_PREP(RKVENC_SRC_STRID_STRD0, src->stride[0]) |
 		      FIELD_PREP(RKVENC_SRC_STRID_STRD1, src->stride[1]));
@@ -172,7 +174,8 @@ static void rkvenc_buffers_build(const struct rkvenc_frame *f,
 	rkvenc_img_l1(img, RKVENC_ADR_BSBT, bs->base + bs->size - 1);
 	rkvenc_img_l1(img, RKVENC_ADR_BSBS, bs->base + bs->offset);
 	rkvenc_img_l1(img, RKVENC_DTRNS_MAP,
-		      FIELD_PREP(RKVENC_DTRNS_MAP_BSW_BUS_EDIN, 7));
+		      FIELD_PREP(RKVENC_DTRNS_MAP_BSW_BUS_EDIN, 7) |
+		      (src->afbc ? RKVENC_DTRNS_MAP_AFBC_BSIZE : 0));
 }
 
 static int rkvenc_frame_check(const struct rkvenc_frame *f)

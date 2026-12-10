@@ -427,9 +427,23 @@ static void config_registers(struct rkvdec_ctx *ctx,
 	ver_virstride = dst_fmt->height;
 	y_virstride = hor_virstride * ver_virstride;
 
-	regs->common.reg018_y_hor_stride.y_hor_virstride = hor_virstride / 16;
-	regs->common.reg019_uv_hor_stride.uv_hor_virstride = hor_virstride / 16;
-	regs->common.reg020_y_stride.y_virstride = y_virstride / 16;
+	if (rkvdec_fourcc_is_afbc(dst_fmt->pixelformat)) {
+		struct rkvdec_afbc_layout layout;
+		u32 extra = rkvdec_afbc_extra_lines(ctx->coded_fmt_desc->fourcc);
+
+		rkvdec_afbc_calc_layout(dst_fmt->pixelformat, dst_fmt->width,
+					dst_fmt->height, extra, &layout);
+
+		regs->common.reg012_secondary_en.fbc_e = 1;
+		regs->common.reg018_y_hor_stride.y_hor_virstride = layout.hdr_stride / 16;
+		regs->common.reg019_uv_hor_stride.uv_hor_virstride = layout.hdr_stride / 16;
+		regs->common.reg020_fbc_payload_off.payload_st_offset =
+			layout.payload_offset >> 4;
+	} else {
+		regs->common.reg018_y_hor_stride.y_hor_virstride = hor_virstride / 16;
+		regs->common.reg019_uv_hor_stride.uv_hor_virstride = hor_virstride / 16;
+		regs->common.reg020_y_stride.y_virstride = y_virstride / 16;
+	}
 
 	/* Activate block gating */
 	regs->common.reg026_block_gating_en.inter_auto_gating_e = 1;
