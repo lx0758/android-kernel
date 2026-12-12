@@ -2,6 +2,17 @@
 #
 # Phy drivers for Rockchip platforms
 #
+config PHY_ROCKCHIP_CSI2_DPHY
+	tristate "Rockchip CSI2 D-PHY Driver"
+	depends on VIDEO_DEV
+	depends on ARCH_ROCKCHIP && OF
+	select GENERIC_PHY
+	select VIDEO_V4L2_SUBDEV_API
+	select V4L2_FWNODE
+	help
+	  Enable this to support the Rockchip CSI2 DPHY used by the
+	  vendor rkisp driver (split mode on RK3566/RK3568).
+
 config PHY_ROCKCHIP_DP
 	tristate "Rockchip Display Port PHY Driver"
 	depends on ARCH_ROCKCHIP && OF
