@@ -741,3 +741,105 @@
 &rng {
 	status = "okay";
 };
+
+/*
+ * MIPI CSI camera on CAM1.
+ *
+ * The 30-pin connector exposes 2 data lanes + clock lane 0, I2C1 (m0),
+ * CAMERA_PDN_L on GPIO2_C6 and a 25 MHz clock.  The Raspberry Pi style
+ * OV5647 module carries its own 25 MHz oscillator, so the clock is modelled
+ * as a fixed-clock instead of CAM_CLKOUT0.  Both board revisions (v1.1 and
+ * v2.1) wire CAM1 identically, therefore the nodes live in the shared dtsi.
+ */
+/ {
+	ext_cam_ov5647_clk: external-camera-ov5647-clock {
+		compatible = "fixed-clock";
+		clock-frequency = <25000000>;
+		clock-output-names = "ext_cam_ov5647_clk";
+		#clock-cells = <0>;
+	};
+};
+
+&i2c1 {
+	status = "okay";
+
+	ov5647: ov5647@36 {
+		compatible = "ovti,ov5647";
+		reg = <0x36>;
+		clocks = <&ext_cam_ov5647_clk>;
+		clock-names = "ext_cam_ov5647_clk";
+		pwdn-gpios = <&gpio2 RK_PC6 GPIO_ACTIVE_LOW>;
+		rockchip,camera-module-index = <0>;
+		rockchip,camera-module-facing = "back";
+		rockchip,camera-module-name = "LMM248";
+		rockchip,camera-module-lens-name = "YXC-M804A2";
+
+		port {
+			ov5647_out: endpoint {
+				remote-endpoint = <&dphy1_in>;
+				data-lanes = <1 2>;
+			};
+		};
+	};
+};
+
+&csi2_dphy_hw {
+	status = "okay";
+};
+
+&csi2_dphy1 {
+	status = "okay";
+
+	ports {
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		port@0 {
+			reg = <0>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+
+			dphy1_in: endpoint@1 {
+				reg = <1>;
+				remote-endpoint = <&ov5647_out>;
+				data-lanes = <1 2>;
+			};
+		};
+
+		port@1 {
+			reg = <1>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+
+			dphy1_out: endpoint@1 {
+				reg = <1>;
+				remote-endpoint = <&isp0_in>;
+			};
+		};
+	};
+};
+
+&rkisp {
+	status = "okay";
+};
+
+&rkisp_mmu {
+	/* Bring-up: vendor ISP + mainline rk3568 IOMMU does not translate yet.
+	 * Keep the node disabled and let the ISP use CMA directly.
+	 */
+	status = "disabled";
+};
+
+&rkisp_vir0 {
+	status = "okay";
+
+	port {
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		isp0_in: endpoint@0 {
+			reg = <0>;
+			remote-endpoint = <&dphy1_out>;
+		};
+	};
+};

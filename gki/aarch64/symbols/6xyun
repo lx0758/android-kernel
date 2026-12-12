@@ -1,5 +1,6 @@
 [abi_symbol_list]
 # commonly used symbols
+  __bitmap_weight
   alloc_pages_exact_noprof
   alloc_workqueue_noprof
   alt_cb_patch_nops
@@ -204,6 +205,11 @@
   mdiobus_alloc_size
   mdiobus_free
   mdiobus_unregister
+  media_create_intf_link
+  media_device_unregister_entity
+  media_devnode_create
+  media_devnode_remove
+  media_entity_remove_links
   mem_alloc_profiling_key
   memcpy
   memset
@@ -422,6 +428,8 @@
   usleep_range_state
   utf8_data_table
   __vma_start_write
+  v4l2_event_queue_fh
+  v4l2_m2m_update_start_streaming_state
   vm_get_page_prot
   wait_for_completion
   wait_for_completion_timeout
@@ -955,6 +963,7 @@
   v4l2_m2m_ioctl_prepare_buf
   v4l2_m2m_ioctl_qbuf
   v4l2_m2m_ioctl_querybuf
+  v4l2_m2m_ioctl_remove_bufs
   v4l2_m2m_ioctl_reqbufs
   v4l2_m2m_ioctl_streamoff
   v4l2_m2m_ioctl_streamon
@@ -1872,3 +1881,107 @@
   cma_release
   dma_contiguous_default_area
   vmf_insert_pfn
+
+# required by video_rkisp.ko and phy-rockchip-csi2-dphy.ko
+# 6.18 已导出这些符号，但不在板级 KMI 白名单里，模块链接时会被隐藏。
+  fwnode_get_parent
+  fwnode_graph_get_remote_port_parent
+  v4l2_querymenu
+  video_device_pipeline_start
+
+# required by camera stack (video_rkisp.ko, ov5647.ko, csi2-dphy, cma-sg)
+  __v4l2_async_nf_add_fwnode
+  __v4l2_async_nf_add_fwnode_remote
+  __v4l2_async_register_subdev
+  __v4l2_ctrl_handler_setup
+  __v4l2_ctrl_modify_range
+  __v4l2_device_register_subdev
+  __v4l2_device_register_subdev_nodes
+  __v4l2_find_nearest_size_conditional
+  __v4l2_subdev_state_get_crop
+  __v4l2_subdev_state_get_format
+  bus_find_device
+  device_match_fwnode
+  device_remove_file
+  devm_gpiod_get
+  dma_buf_attach
+  dma_buf_detach
+  dma_buf_fd
+  dma_buf_map_attachment_unlocked
+  dma_buf_unmap_attachment_unlocked
+  frame_vector_to_pages
+  fwnode_graph_get_next_endpoint
+  fwnode_graph_get_remote_endpoint
+  i2c_bus_type
+  i2c_transfer_buffer_flags
+  iommu_set_fault_handler
+  media_create_pad_link
+  media_entity_pads_init
+  media_graph_walk_cleanup
+  media_graph_walk_init
+  media_graph_walk_next
+  media_graph_walk_start
+  media_pad_remote_pad_first
+  memcpy_fromio
+  of_address_to_resource
+  of_property_read_u64
+  of_reserved_mem_device_init_by_idx
+  param_array_ops
+  param_ops_string
+  param_ops_ullong
+  set_page_dirty_lock
+  spi_bus_type
+  split_page
+  tasklet_init
+  v4l2_async_nf_cleanup
+  v4l2_async_nf_init
+  v4l2_async_nf_register
+  v4l2_async_nf_unregister
+  v4l2_async_subdev_nf_init
+  v4l2_async_unregister_subdev
+  v4l2_ctrl_g_ctrl
+  v4l2_ctrl_g_ctrl_int64
+  v4l2_ctrl_new_std_menu_items
+  v4l2_ctrl_poll
+  v4l2_ctrl_subdev_subscribe_event
+  v4l2_device_unregister_subdev
+  v4l2_event_queue
+  v4l2_event_subdev_unsubscribe
+  v4l2_event_subscribe
+  v4l2_fh_open
+  v4l2_fwnode_endpoint_parse
+  v4l2_i2c_subdev_init
+  v4l2_pipeline_link_notify
+  v4l2_pipeline_pm_get
+  v4l2_pipeline_pm_put
+  v4l2_subdev_call_wrappers
+  v4l2_subdev_init
+  v4l2_subdev_link_validate
+  v4l2_type_names
+  vb2_common_vm_ops
+  vb2_create_framevec
+  vb2_destroy_framevec
+  vb2_fop_mmap
+  vb2_fop_poll
+  vb2_fop_release
+  vb2_ioctl_create_bufs
+  vb2_ioctl_dqbuf
+  vb2_ioctl_expbuf
+  vb2_ioctl_prepare_buf
+  vb2_ioctl_qbuf
+  vb2_ioctl_querybuf
+  vb2_ioctl_reqbufs
+  vb2_ioctl_streamoff
+  vb2_ioctl_streamon
+  vb2_ops_wait_finish
+  vb2_ops_wait_prepare
+  vb2_queue_release
+  vb2_vmalloc_memops
+  video_device_pipeline_stop
+  vm_map_ram
+  vm_unmap_ram
+
+# required by ov5647.ko (6.1 vendor driver)
+  of_graph_get_next_endpoint
+  v4l2_async_register_subdev_sensor
+  v4l2_ctrl_new_int_menu

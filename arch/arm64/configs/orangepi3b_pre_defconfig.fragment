@@ -189,6 +189,8 @@ CONFIG_SND_SIMPLE_CARD=m
 
 # Video
 CONFIG_VIDEO_ROCKCHIP_RGA=m
+CONFIG_VIDEO_HANTRO=m
+CONFIG_VIDEO_HANTRO_ROCKCHIP=y
 # RKVENC (VEPU540) H.264 encoder.  The module is named rockchip-rkvenc.ko
 # (composite object), see drivers/media/platform/rockchip/rkvenc/Makefile.
 CONFIG_VIDEO_ROCKCHIP_RKVENC=m
@@ -198,6 +200,15 @@ CONFIG_VIDEO_ROCKCHIP_RKVENC=m
 # V4L2_VP9, which are tristate helpers and therefore also end up as modules
 # (v4l2-h264.ko, v4l2-vp9.ko) loaded before the decoder.
 CONFIG_VIDEO_ROCKCHIP_VDEC=m
+
+# Camera: OV5647 on CAM1 through the vendor ISP v2.1 (isp21).
+# The ISP core is video_rkisp.ko; it selects VIDEOBUF2_CMA_SG, which is a
+# tristate helper and therefore also becomes a module.  PHY and sensor are
+# separate modules.
+CONFIG_VIDEO_ROCKCHIP_ISP=m
+CONFIG_VIDEO_ROCKCHIP_ISP_VERSION_V21=y
+CONFIG_PHY_ROCKCHIP_CSI2_DPHY=m
+CONFIG_VIDEO_OV5647=m
 
 # Reboot / Power off
 # The RK809 PMIC provides the system power-off handler (rk8xx-core.c:
