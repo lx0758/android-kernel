@@ -802,6 +802,14 @@ static int rkisp_set_fmt(struct rkisp_stream *stream,
 	struct v4l2_rect max_rsz;
 	u32 i, planes, imagsize = 0, xsubs = 1, ysubs = 1;
 
+	/* 传感器模式由 userspace 在 STREAMON 前切换；切回大分辨率时 ISP
+	 * 输入/裁剪可能还是旧的小尺寸，先按 sensor 当前模式刷新 pipeline，
+	 * 否则 S_FMT 会被 clamp 到旧尺寸。
+	 */
+	if (!try && dev->active_sensor &&
+	    (stream->id == RKISP_STREAM_MP || stream->id == RKISP_STREAM_SP))
+		rkisp_refresh_sensor_pipeline(dev);
+
 	fmt = find_fmt(stream, pixm->pixelformat);
 	if (!fmt) {
 		v4l2_err(&dev->v4l2_dev,

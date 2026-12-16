@@ -159,8 +159,16 @@ static int rga_buf_prepare(struct vb2_buffer *vb)
 
 	/* Fill the remaining planes */
 	info = v4l2_format_info(f->fmt->fourcc);
-	for (i = info->mem_planes; i < info->comp_planes; i++)
-		offsets[i] = get_plane_offset(f, i);
+	for (i = info->mem_planes; i < info->comp_planes; i++) {
+		if (i == 1 && info->mem_planes == 1 &&
+		    f->fmt->fourcc == V4L2_PIX_FMT_NV12 &&
+		    vb->planes[0].data_offset)
+			offsets[i] = vb->planes[0].data_offset;
+		else
+			offsets[i] = get_plane_offset(f, i);
+		if (info->comp_planes == 2 && info->mem_planes == 1)
+			offsets[2] = offsets[1];
+	}
 
 	rbuf->offset.y_off = offsets[0];
 	if (f->fmt->fourcc == V4L2_PIX_FMT_YVU420 && info->mem_planes == 1) {

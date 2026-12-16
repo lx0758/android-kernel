@@ -185,6 +185,7 @@ int rkisp_align_sensor_resolution(struct rkisp_device *dev,
 struct media_pad *rkisp_media_entity_remote_pad(struct media_pad *pad);
 
 int rkisp_update_sensor_info(struct rkisp_device *dev);
+int rkisp_refresh_sensor_pipeline(struct rkisp_device *dev);
 
 u32 rkisp_mbus_pixelcode_to_v4l2(u32 pixelcode);
 

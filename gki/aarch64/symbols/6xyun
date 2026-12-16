@@ -1981,6 +1981,15 @@
   vm_map_ram
   vm_unmap_ram
 
+# required by rkisp IOMMU path (video_rkisp.ko -> rockchip-iommu.c extensions)
+  rockchip_iommu_disable
+  rockchip_iommu_enable
+  rockchip_iommu_force_reset
+  rockchip_iommu_is_enabled
+  rockchip_iommu_mask_irq
+  rockchip_iommu_unmask_irq
+  rockchip_pagefault_done
+
 # required by ov5647.ko (6.1 vendor driver)
   of_graph_get_next_endpoint
   v4l2_async_register_subdev_sensor

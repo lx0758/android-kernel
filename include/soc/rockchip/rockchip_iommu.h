@@ -35,7 +35,6 @@ struct third_iommu_ops_wrap {
 	int (*probe)(struct platform_device *pdev);
 };
 
-#if 0 /* 6.18 主线 iommu 没有 vendor 扩展，强制使用 fallback */
 int rockchip_iommu_enable(struct device *dev);
 int rockchip_iommu_disable(struct device *dev);
 int rockchip_pagefault_done(struct device *master_dev);
@@ -44,38 +43,6 @@ bool rockchip_iommu_is_enabled(struct device *dev);
 void rockchip_iommu_mask_irq(struct device *dev);
 void rockchip_iommu_unmask_irq(struct device *dev);
 int rockchip_iommu_force_reset(struct device *dev);
-#else
-static inline int rockchip_iommu_enable(struct device *dev)
-{
-	return -ENODEV;
-}
-static inline int rockchip_iommu_disable(struct device *dev)
-{
-	return -ENODEV;
-}
-static inline int rockchip_pagefault_done(struct device *master_dev)
-{
-	return 0;
-}
-static inline void __iomem *rockchip_get_iommu_base(struct device *master_dev, int idx)
-{
-	return NULL;
-}
-static inline bool rockchip_iommu_is_enabled(struct device *dev)
-{
-	return false;
-}
-static inline void rockchip_iommu_mask_irq(struct device *dev)
-{
-}
-static inline void rockchip_iommu_unmask_irq(struct device *dev)
-{
-}
-static inline int rockchip_iommu_force_reset(struct device *dev)
-{
-	return -ENODEV;
-}
-#endif
 
 #if IS_ENABLED(CONFIG_ROCKCHIP_MPP_AV1DEC)
 struct third_iommu_ops_wrap *av1d_iommu_get_ops(void);

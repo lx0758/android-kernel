@@ -824,10 +824,11 @@
 };
 
 &rkisp_mmu {
-	/* Bring-up: vendor ISP + mainline rk3568 IOMMU does not translate yet.
-	 * Keep the node disabled and let the ISP use CMA directly.
+	/* rkisp_mmu 与 rkisp 同在 0xfdff0000 窗口内：iommu 先 probe 占用
+	 * 0xfdff1a00，rkisp 的 devm_ioremap_resource 返回 -EBUSY 后回退
+	 * devm_ioremap（驱动内已实现），两者可共存。ISP 走 IOMMU 映射。
 	 */
-	status = "disabled";
+	status = "okay";
 };
 
 &rkisp_vir0 {

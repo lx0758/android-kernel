@@ -103,16 +103,16 @@ static int vb2_cma_sg_alloc_compacted(struct vb2_cma_sg_buf *buf,
 				      gfp_t gfp_flags)
 {
 	/*
-	 * 6.18 has no Rockchip rk_dma_heap.  The ISP programs one DMA address
-	 * per frame and assumes the whole frame is contiguous, so use CMA
-	 * here as well instead of allocating individual pages.
+	 * Non-contiguous path (IOMMU enabled): allocate scattered pages and let
+	 * dma_map_sgtable() map them into a contiguous IOVA range, so the ISP's
+	 * single DMA base address remains valid without consuming CMA.
 	 */
-	return vb2_cma_sg_alloc_contiguous(buf);
+	return vb2_cma_sg_alloc_pages(buf, gfp_flags);
 }
 
 static void vb2_cma_sg_free_compacted(struct vb2_cma_sg_buf *buf)
 {
-	vb2_cma_sg_free_contiguous(buf);
+	vb2_cma_sg_free_pages(buf);
 }
 
 static int vb2_cma_sg_alloc_contiguous(struct vb2_cma_sg_buf *buf)

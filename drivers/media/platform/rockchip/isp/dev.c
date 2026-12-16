@@ -630,6 +630,24 @@ static int _set_pipeline_default_fmt(struct rkisp_device *dev, bool is_init)
 	return 0;
 }
 
+int rkisp_refresh_sensor_pipeline(struct rkisp_device *dev)
+{
+	struct rkisp_sensor_info *sensor = dev->active_sensor;
+	int ret;
+
+	ret = rkisp_update_sensor_info(dev);
+	if (ret < 0)
+		return ret;
+	sensor = dev->active_sensor;
+	if (!sensor)
+		return 0;
+	if (sensor->fmt[0].format.width != dev->isp_sdev.in_frm.width ||
+	    sensor->fmt[0].format.height != dev->isp_sdev.in_frm.height ||
+	    sensor->fmt[0].format.code != dev->isp_sdev.in_frm.code)
+		return _set_pipeline_default_fmt(dev, false);
+	return 0;
+}
+
 static int subdev_notifier_complete(struct v4l2_async_notifier *notifier)
 {
 	struct rkisp_device *dev;
