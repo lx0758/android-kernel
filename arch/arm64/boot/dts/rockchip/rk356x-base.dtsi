@@ -1889,6 +1889,7 @@
 		rockchip,grf = <&grf>;
 		power-domains = <&power RK3568_PD_VI>;
 		rockchip,iq-feature = /bits/ 64 <0x1BFBFFFE67FF>;
+		iommus = <&rkisp_mmu>;
 		status = "disabled";
 	};
 

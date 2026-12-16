@@ -1490,6 +1490,14 @@ static void rkisp_buf_queue(struct vb2_buffer *vb)
 	 */
 	if (isp_fmt->mplanes == 1) {
 		for (i = 0; i < isp_fmt->cplanes - 1; i++) {
+			if (i == 0 && vb->planes[0].data_offset) {
+				/* 支持 gralloc NV12 带高度对齐：UV 平面偏移由
+				 * userspace 通过 DMABUF data_offset 传入。
+				 */
+				ispbuf->buff_addr[1] = ispbuf->buff_addr[0] +
+						       vb->planes[0].data_offset;
+				continue;
+			}
 			ispbuf->buff_addr[i + 1] = (i == 0) ?
 				ispbuf->buff_addr[i] +
 				pixm->plane_fmt[i].bytesperline *
@@ -1752,7 +1760,7 @@ rkisp_start_streaming(struct vb2_queue *queue, unsigned int count)
 	if (atomic_read(&dev->cap_dev.refcnt) == 1 &&
 	    (dev->isp_inp & INP_CSI || dev->isp_inp & INP_DVP)) {
 		/* update sensor info when first streaming */
-		ret = rkisp_update_sensor_info(dev);
+		ret = rkisp_refresh_sensor_pipeline(dev);
 		if (ret < 0) {
 			v4l2_err(v4l2_dev,
 				 "update sensor info failed %d\n",
