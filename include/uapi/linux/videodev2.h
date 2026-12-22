@@ -840,6 +840,12 @@ struct v4l2_pix_format {
 #define V4L2_PIX_FMT_PISP_COMP2_BGGR	v4l2_fourcc('P', 'C', '2', 'B') /* PiSP 8-bit mode 2 compressed BGGR bayer */
 #define V4L2_PIX_FMT_PISP_COMP2_MONO	v4l2_fourcc('P', 'C', '2', 'M') /* PiSP 8-bit mode 2 compressed monochrome */
 
+/* Rockchip vendor AFBC compressed formats */
+#define V4L2_PIX_FMT_ROCKCHIP_AFBC_YU08	v4l2_fourcc('Y', 'U', '0', '8') /* AFBC_V2 YUV420 8-bit */
+#define V4L2_PIX_FMT_ROCKCHIP_AFBC_YV08	v4l2_fourcc('Y', 'V', '0', '8') /* AFBC_V1 YUV420 8-bit */
+#define V4L2_PIX_FMT_ROCKCHIP_AFBC_YU10	v4l2_fourcc('Y', 'U', '1', '0') /* AFBC_V2 YUV420 10-bit */
+#define V4L2_PIX_FMT_ROCKCHIP_AFBC_AB08	v4l2_fourcc('A', 'B', '0', '8') /* RGB AFBC */
+
 /* Renesas RZ/V2H CRU packed formats. 64-bit units with contiguous pixels */
 #define V4L2_PIX_FMT_RAW_CRU10	v4l2_fourcc('C', 'R', '1', '0')
 #define V4L2_PIX_FMT_RAW_CRU12	v4l2_fourcc('C', 'R', '1', '2')

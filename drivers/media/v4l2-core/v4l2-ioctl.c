@@ -1555,6 +1555,11 @@ static void v4l_fill_fmtdesc(struct v4l2_fmtdesc *fmt)
 		case V4L2_PIX_FMT_PISP_COMP2_GBRG: descr = "PiSP 8b GBGB/RGRG mode2 compr"; break;
 		case V4L2_PIX_FMT_PISP_COMP2_BGGR: descr = "PiSP 8b BGBG/GRGR mode2 compr"; break;
 		case V4L2_PIX_FMT_PISP_COMP2_MONO: descr = "PiSP 8b monochrome mode2 compr"; break;
+		/* Rockchip vendor AFBC fourccs exposed by rkvdec/rkvenc. */
+		case V4L2_PIX_FMT_ROCKCHIP_AFBC_YU08: descr = "Rockchip AFBC YU08 (V2 8-bit)"; break;
+		case V4L2_PIX_FMT_ROCKCHIP_AFBC_YV08: descr = "Rockchip AFBC YV08 (V1 8-bit)"; break;
+		case V4L2_PIX_FMT_ROCKCHIP_AFBC_YU10: descr = "Rockchip AFBC YU10 (V2 10-bit)"; break;
+		case V4L2_PIX_FMT_ROCKCHIP_AFBC_AB08: descr = "Rockchip AFBC AB08 (RGB8888)"; break;
 		default:
 			if (fmt->description[0])
 				return;
